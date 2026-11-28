@@ -7,6 +7,9 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 env:
   SKILL_DIR: .            # 若技能位于仓库子目录，改成实际路径，如 .dsh/skills/ershisishi
   PYTHON: python3
