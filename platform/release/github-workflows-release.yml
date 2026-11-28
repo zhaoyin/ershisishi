@@ -1,0 +1,82 @@
+name: release-ershisishi
+
+# 复制到 GitHub 仓库的 .github/workflows/release.yml
+# 触发：推送 v* 标签。构建单库 → 分库 → xz → 发布 Release（海外主源）。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  SKILL_DIR: .            # 若技能位于仓库子目录，改成实际路径，如 .dsh/skills/ershisishi
+  PYTHON: python3
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 校验语料
+        working-directory: ${{ env.SKILL_DIR }}
+        run: |
+          test -d corpus || { echo "缺少 corpus/（27 部语料）"; exit 1; }
+          python3 -c "import sqlite3;assert sqlite3.sqlite_version_info>=(3,40), sqlite3.sqlite_version"
+
+      - name: 构建单库 + 结构化索引
+        working-directory: ${{ env.SKILL_DIR }}
+        run: |
+          python3 tools/wenku.py build --corpus corpus --db data/wenku.db
+          python3 tools/wenku.py enrich --sources sources
+          python3 tools/wenku.py doctor
+          python3 tools/wenku.py audit --corpus corpus
+
+      - name: 分库 + 压缩资产 + 清单
+        working-directory: ${{ env.SKILL_DIR }}
+        run: |
+          BUILD_ID="${GITHUB_REF_NAME#v}"
+          python3 tools/release.py --db data/wenku.db --out dist/release \
+            --build-id "$BUILD_ID" --jobs 4
+
+      - name: 校验资产（sha256 与清单一致）
+        working-directory: ${{ env.SKILL_DIR }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          out = pathlib.Path("dist/release")
+          doc = json.loads((out / "sources.json").read_text("utf-8"))
+          for name, spec in doc["assets"].items():
+              p = out / "assets" / name
+              assert p.exists(), name
+              assert p.stat().st_size == spec["size"], name
+              assert hashlib.sha256(p.read_bytes()).hexdigest() == spec["sha256"], name
+          assert "catalog.db.xz" in doc["assets"]
+          print("assets ok:", len(doc["assets"]))
+          PY
+
+      - name: 发布 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: 二十四史与资治通鉴 ${{ github.ref_name }}
+          body_path: ${{ env.SKILL_DIR }}/dist/release/release-notes.md
+          files: |
+            ${{ env.SKILL_DIR }}/dist/release/assets/*.xz
+            ${{ env.SKILL_DIR }}/dist/release/sources.json
+
+      - name: 上传构建产物（含单库诊断信息）
+        uses: actions/upload-artifact@v4
+        with:
+          name: ershisishi-${{ github.ref_name }}
+          path: |
+            ${{ env.SKILL_DIR }}/dist/release/sources.json
+            ${{ env.SKILL_DIR }}/dist/release/manifest.json
+            ${{ env.SKILL_DIR }}/dist/release/release-notes.md
+          retention-days: 14

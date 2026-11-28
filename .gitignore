@@ -1,0 +1,10 @@
+# 构建产物与大数据：不进仓库（用 tools/fetch_corpus.py 拉取语料，用 tools/release.py 生成资产）
+corpus/
+data/
+dist/
+backups/
+sources/ocr/
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
