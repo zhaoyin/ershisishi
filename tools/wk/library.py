@@ -22,6 +22,35 @@ class BookMissing(RuntimeError):
     """分库缺失且未允许自动下载。"""
 
 
+class DataNotReady(RuntimeError):
+    """分库缺书（或覆盖不全）：此时不能把"零命中"当成「无据」。
+
+    检索结果为空有三种含义：库里没有、那些书没读到、书级索引没覆盖到未下载的书。
+    后两种说成「无据」会把真答案判成"本库未载"，对以"查不到就说查不到"为铁律的技能是最坏的一种错。
+    """
+
+    def __init__(self, missing=None, *, present: int | None = None, total: int | None = None):
+        self.missing = list(missing or [])
+        parts: list[str] = []
+        if self.missing:
+            shown = "、".join(self.missing[:5]) + ("…" if len(self.missing) > 5 else "")
+            parts.append(f"{len(self.missing)} 部书的库没读到（{shown}）")
+        if present is not None and total and present < total:
+            parts.append(f"只下载了 {present}/{total} 部")
+        detail = "；".join(parts) or "本次没读到数据"
+        hint = "先运行 bootstrap 下载（或检查网络后重试）"
+        if present is not None and total and present < total:
+            hint += "；罕见词可能落在未下载的书里，可 bootstrap --all 下全，或 --book <书> 指定再查"
+        super().__init__(
+            f"数据未就绪：{detail}，无法判定「无据」。{hint}。不要据此答「本库未载」。"
+        )
+
+
+def book_label(book_id: int) -> str:
+    """缺书提示用：书号 + 分卷库文件名。"""
+    return f"book-{book_id}.db"
+
+
 @dataclass
 class RouteInfo:
     book_id: int
@@ -54,6 +83,18 @@ class Library:
             c.close()
         self._cat.close()
 
+    def book_conn(self, book_id: int) -> sqlite3.Connection:
+        """按需打开某一本书的分卷库（story show 等外部调用用）。"""
+        return self._book_conn(book_id)
+
+    def _open_available(self, ids, missing: list[str]):
+        """按 id 顺序打开分卷库；缺书／坏库记进 missing 并跳过。"""
+        for bid in ids:
+            try:
+                yield bid, self._book_conn(bid)
+            except (BookMissing, OSError, sqlite3.DatabaseError):
+                missing.append(book_label(bid))
+
     def _book_conn(self, book_id: int) -> sqlite3.Connection:
         if book_id in self._book_conns:
             return self._book_conns[book_id]
@@ -82,21 +123,51 @@ class Library:
     def present_books(self) -> list[int]:
         return [bid for bid in self._books if self.book_path(bid).exists()]
 
+    def total_books(self) -> int:
+        return len(self._books)
+
+    def book_id_for(self, name: str) -> int | None:
+        """--book 取值（书代码／书名／目录名）→ book id；不认就返回 None。"""
+        key = (name or "").strip()
+        if not key:
+            return None
+        for bid, info in self._books.items():
+            if key in (info.code, info.title):
+                return bid
+        for row in self._cat.execute("SELECT id,folder FROM book"):
+            if key in (row["folder"] or ""):
+                return row["id"]
+        return None
+
+    def _coverage(self):
+        return len(self.present_books()), self.total_books()
+
     # ---------------------------------------------------------------- 检索
     def search(self, term: str, *, limit: int = 8, **kw) -> list[search.Evidence]:
-        ids = self.route(term)
-        if not ids:
-            ids = self.present_books()          # 路由未命中：只在已下载的书里找
-        evs: list[search.Evidence] = []
         want = max(1, int(limit))
-        for bid in ids:
-            try:
-                conn = self._book_conn(bid)
-            except (BookMissing, OSError):
-                continue
+        asked = self.book_id_for(kw.get("book") or "") if kw.get("book") else None
+        if asked is not None:
+            ids = [asked]                            # 指定了书就别再路由
+        else:
+            ids = self.route(term) or self.present_books()   # 路由未命中：只在已下载的书里找
+        evs: list[search.Evidence] = []
+        missing: list[str] = []
+        tried: set[int] = set()
+        for bid, conn in self._open_available(ids, missing):
+            tried.add(bid)
             evs.extend(search.search(conn, term, limit=limit, **kw))
             if len(evs) >= want:      # 够了就停：避免为了补足条数多下几十 MB
                 break
+        if not evs:                   # 路由挑错书：再扫一遍已下载的书
+            rest = [bid for bid in self.present_books() if bid not in tried]
+            for _, conn in self._open_available(rest, missing):
+                evs.extend(search.search(conn, term, limit=limit, **kw))
+                if len(evs) >= want:
+                    break
+        if not evs:
+            present, total = self._coverage()
+            if missing or present < total:
+                raise DataNotReady(missing, present=present, total=total)
         _ORDER = {"列传": 0, "本纪": 1, "编年": 2, "世家": 3, "载记": 4, "志": 5, "表": 6, "其他": 7}
         evs.sort(key=lambda e: (0 if e.kind == "原文" else 1, _ORDER.get(e.category, 9), e.path, e.line_start))
         return evs[:limit]
@@ -107,14 +178,15 @@ class Library:
             return []
         ids = self.route(needle[:20]) or self.present_books()
         out: list[sqlite3.Row] = []
-        for bid in ids:
-            try:
-                conn = self._book_conn(bid)
-            except (BookMissing, OSError):
-                continue
+        missing: list[str] = []
+        for _, conn in self._open_available(ids, missing):
             out.extend(search.search_exact(conn, text, limit=limit))
             if len(out) >= limit:
                 break
+        if not out:
+            present, total = self._coverage()
+            if missing or present < total:
+                raise DataNotReady(missing, present=present, total=total)
         return out[:limit]
 
     def verify(self, text: str):
@@ -133,13 +205,25 @@ class Library:
         if not ids:  # 答案没写书名：退回按引文路由，取命中率最高的一本
             ids = self.route(re.sub(r"[《》「」“”\"\s]", "", text)[:20])[:2]
         checks: list[dict] = []
-        for bid in ids:
-            try:
-                checks.extend(verify_mod.verify_text(self._book_conn(bid), text))
-            except (BookMissing, OSError):
-                continue
+        missing: list[str] = []
+        for _, conn in self._open_available(ids, missing):
+            checks.extend(verify_mod.verify_text(conn, text))
         if not checks:
-            checks = verify_mod.verify_text(self._cat, text)
+            # catalog 有 book/volume 表、没有 passage 表：书目能核，引文核不了
+            try:
+                checks = verify_mod.verify_text(self._cat, text)
+            except sqlite3.OperationalError:
+                checks = [{
+                    "category": "引文", "status": "WARN", "quote": "",
+                    "detail": "分库模式：答案没写《书名》，无法定位分卷库核验；引用必须注明《书·卷》",
+                }]
+        if missing:
+            checks.append({
+                "category": "分库", "status": "WARN", "quote": "",
+                "detail": f"缺 {'、'.join(missing[:3])}，相关引文未核验；先运行 bootstrap 下载",
+            })
+        if not checks and missing:
+            raise DataNotReady(missing)
         return checks
 
 
@@ -190,3 +274,23 @@ def fetch_asset(data_dir: Path, asset_name: str) -> Path:
             last_err = exc
             continue
     raise BookMissing(f"下载 {asset_name} 失败：{last_err}")
+
+
+def passages_of(conn: sqlite3.Connection, path: str, start: int, end: int,
+                context: int = 0) -> list[dict]:
+    """取某卷 [start,end] 行范围的正文段（可带上下文行）；供 story show 打印窗口用。"""
+    row = conn.execute(
+        "SELECT id FROM volume WHERE path=? ORDER BY canonical DESC LIMIT 1", (path,)).fetchone()
+    if row is None:
+        return []
+    lo = max(0, int(start) - max(0, int(context)))
+    hi = int(end) + max(0, int(context))
+    out = []
+    for r in conn.execute(
+        "SELECT line_start,line_end,kind,raw FROM passage "
+        "WHERE volume_id=? AND line_end>=? AND line_start<=? ORDER BY seq",
+        (row["id"], lo, hi),
+    ):
+        out.append({"line_start": r["line_start"], "line_end": r["line_end"],
+                    "kind": r["kind"], "raw": r["raw"]})
+    return out

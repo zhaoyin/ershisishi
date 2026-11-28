@@ -2,7 +2,7 @@
 
 **签号是唯一凭证**：`ticket(book, path, s, e) = sha1('book|path|s|e')[:6].upper()`，
 `book`／`path` 用**索引里的原始字符串**（`01史记文白`＋反斜杠路径），与旧台账
-`tools/_draw_log.md`／`story_log.md` 逐字一致——旧签号在新库里照样能对账。
+两本台账 `_draw_log.md`／`story_log.md` 逐字一致——旧签号在新库里照样能对账。
 
 抽签口径（与旧 pick_story.py 相同）：**分层等概率**——先等概率选书，再书内等概率选窗；
 `no_repeat` 按旧台账里最近的几本书轮换（台账读不到就当没讲过，不因此抽不出签）。
@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import random
 import re
+import time
 import sqlite3
 from pathlib import Path
 
@@ -87,6 +88,31 @@ def load(conn: sqlite3.Connection, sources: Path) -> int:
 
 
 # ---------------------------------------------------------------- 抽签
+def record_draw(log_path: str | Path | None, picks: list[dict]) -> bool:
+    """把抽到的签追加进台账（旧格式：时间｜书名｜路径｜起行｜止行｜情节分）。
+
+    台账只用于 `--no-repeat` 轮换，写不了（安装目录只读）就返回 False，不影响本次抽签。
+    """
+    if not log_path or not picks:
+        return False
+    p = Path(log_path)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        fresh = not p.exists() or p.stat().st_size == 0
+        with open(p, "a", encoding="utf-8") as fh:
+            if fresh:
+                fh.write("# 抽签记录（append-only，由 story draw 追加，不要手改）\n")
+            stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+            for item in picks:
+                cells = [stamp, item.get("book") or "", item.get("raw_path") or item.get("path") or "",
+                         str(item.get("line_start") or 0), str(item.get("line_end") or 0),
+                         str(item.get("score") or 0)]
+                fh.write(_SEP.join(cells) + "\n")
+        return True
+    except OSError:
+        return False
+
+
 def _recent_books(log_path: str | Path | None, limit: int) -> list[str]:
     """旧台账（`时间｜书名｜路径｜起行｜止行｜情节分`）→ 最近讲过的书（去重，最新在前）。"""
     if not log_path or limit <= 0:

@@ -158,15 +158,53 @@ class BuildOkTests(TreeCase):
     def test_junk_file_never_enters_archive(self):
         refs = self.pkg_dir / "references"
         refs.mkdir()
-        (refs / "guide.md").write_text("参考\n", encoding="utf-8")
+        (refs / "guess-protocol.md").write_text("参考\n", encoding="utf-8")
         (refs / ".DS_Store").write_bytes(b"\x00\x01")
         code, _, err = self.run_build()
         self.assertEqual(code, 0, err)
         with zipfile.ZipFile(self.zip_path) as archive:
             names = archive.namelist()
-        self.assertIn("references/guide.md", names)
+        self.assertIn("references/guess-protocol.md", names)
         self.assertFalse([n for n in names if ".DS_Store" in n])
         self.assertIn("垃圾文件", err)
+
+    def test_reference_tool_path_rewritten_to_scripts(self):
+        """仓库里的 tools/ 入口在包内叫 scripts/：文档随布局改写。"""
+        refs = self.root / "references"
+        refs.mkdir()
+        (refs / "guess-protocol.md").write_text(
+            "```bash\npython3 tools/wenku.py search 李自成\n```\n", encoding="utf-8")
+        code, _, err = self.run_build()
+        self.assertEqual(code, 0, err)
+        with zipfile.ZipFile(self.zip_path) as archive:
+            text = archive.read("references/guess-protocol.md").decode("utf-8")
+        self.assertIn("python3 scripts/wenku.py search 李自成", text)
+        self.assertNotIn("tools/", text)
+
+    def test_reference_to_unpackaged_file_rejected(self):
+        """审核口径：参考文档提到的文件必须在包里，缺一个就判「内置文件缺失」。"""
+        refs = self.root / "references"
+        refs.mkdir()
+        (refs / "guess-protocol.md").write_text(
+            "交付前必跑 `python3 tools/check_guess.py 答案.txt`。\n", encoding="utf-8")
+        code, _, err = self.run_build()
+        self.assertEqual(code, 1, err)
+        self.assertIn("包内不存在的文件", err)
+        self.assertIn("scripts/check_guess.py", err)
+        self.assertFalse(self.zip_path.exists())
+
+    def test_reference_allowlist_excludes_maintenance(self):
+        refs = self.root / "references"
+        refs.mkdir()
+        (refs / "guess-protocol.md").write_text("猜人物规程\n", encoding="utf-8")
+        (refs / "maintenance.md").write_text("旧技能维护日志\n", encoding="utf-8")
+        code, out, err = self.run_build()
+        self.assertEqual(code, 0, err)
+        with zipfile.ZipFile(self.zip_path) as archive:
+            names = archive.namelist()
+        self.assertIn("references/guess-protocol.md", names)
+        self.assertNotIn("references/maintenance.md", names)
+        self.assertIn("不进包", out)
 
     def test_pending_assets_pass_but_strict_fails(self):
         (self.pkg_dir / "sources.json").write_text(make_manifest(sha="", size=0), encoding="utf-8")
@@ -235,6 +273,28 @@ class RealTreeTests(unittest.TestCase):
         text = (SKILL_ROOT / "platform" / "workbuddy" / "SKILL.md").read_text(encoding="utf-8")
         _, body = pkg.split_frontmatter(text)
         self.assertLessEqual(len(body), pkg.BODY_LINE_LIMIT)
+
+    def test_real_package_ships_only_allowlisted_references(self):
+        report = pkg.build(SKILL_ROOT, SKILL_ROOT / "dist", check_only=True)
+        shipped = {name for name in report["entries"] if name.startswith("references/")}
+        expected = {f"references/{name}" for name in pkg.PACKAGED_REFERENCES}
+        self.assertEqual(shipped, expected)
+        self.assertNotIn("references/maintenance.md", report["entries"])
+
+    def test_real_references_use_package_layout(self):
+        """包内参考文档不得残留仓库布局（tools/），否则审核会按缺文件判失败。"""
+        skipped, excluded = [], []
+        entries = pkg.collect_entries(SKILL_ROOT, skipped, excluded)
+        names = {entry[0] for entry in entries}
+        for entry in entries:
+            if not entry[0].startswith("references/"):
+                continue
+            text = pkg._payload(entry).decode("utf-8")
+            self.assertNotIn("tools/", text, entry[0])
+            for path in pkg.PACKAGE_PATH_RE.findall(text):
+                path = path.rstrip(".,;:：，。；、")
+                self.assertTrue(path in names or any(n.startswith(path + "/") for n in names),
+                                f"{entry[0]} 引用了包内不存在的文件：{path}")
 
 
 # ---------------------------------------------------------------- bootstrap 纯函数

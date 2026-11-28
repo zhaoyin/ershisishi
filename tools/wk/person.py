@@ -1,13 +1,15 @@
 """人物档案：按姓名定位 person / person_mention / emperor 并渲染成人读文本。
 
 `locate()` 只读索引建出来的四张表（见 `entities.load`），不碰正文；要证原文仍须回
-`search`／`rag.py` 读卷。同名异人在这里**不合并**：`persons` 给全部同名条目，
+`search` 读卷。同名异人在这里**不合并**：`persons` 给全部同名条目，
 `primary` 取其中最可能与提问匹配的一条（优先有本传、卷数多、且书与该人物记录一致者），
 `same_name` 把其余条目列为警告。
 """
 from __future__ import annotations
 
 import sqlite3
+
+from . import cli_hint
 
 _PERSON_SQL = """SELECT id,name,courtesy,hao,book_code,juan,note,is_extra,
                         duplicate_of,source
@@ -33,7 +35,7 @@ def _hint(name: str) -> str:
     return (
         f"「{name}」在 02-人物字号索引与 03-人物出现索引均未立目（也不在 extra_names 补录）。"
         f"这不等于史无其人：异体字／繁简差异／以单名或称谓出现都会漏收。"
-        f"改用全文检索确认——`python3 tools/wenku.py search 「{name}」`；"
+        f"改用全文检索确认——`{cli_hint('search', name)}`；"
         f"帝王先查 07-帝王本纪索引，无名无传者再判「正史未见记载」，"
         f"严禁编造字号与事迹。"
     )

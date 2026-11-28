@@ -24,6 +24,7 @@ import hashlib
 import json
 import lzma
 import os
+import shutil
 import socket
 import sys
 import tarfile
@@ -461,6 +462,20 @@ def _extract_tar_xz(src: str, data_dir: str, log) -> list:
     return written
 
 
+def ensure_manifest(manifest_path: str, data_dir: str) -> str | None:
+    """把清单复制进数据目录：分库运行时靠它按需下载 book-*.db。
+
+    缓存已就绪时也要执行——老版本在这里提前 return，导致缓存里没有 sources.json，
+    之后书库缺一本就只能报「缺少且没有 sources.json，无法自动下载」。
+    """
+    target = os.path.join(data_dir, "sources.json")
+    try:
+        shutil.copyfile(manifest_path, target)
+        return target
+    except OSError:
+        return None
+
+
 def _extract_xz(src: str, target: str, log) -> list:
     tmp = target + ".tmp"
     with lzma.open(src, "rb") as fin, open(tmp, "wb") as out:
@@ -654,6 +669,7 @@ def run(argv=None) -> int:
         return code
 
     os.makedirs(data_dir, exist_ok=True)
+    payload["manifest"] = ensure_manifest(manifest_path, data_dir)
 
     if args.from_path:
         try:
@@ -689,12 +705,6 @@ def run(argv=None) -> int:
             print(f"✗ {exc}", file=sys.stderr)
             return EXIT_MANIFEST if isinstance(exc, (ManifestError, IntegrityError)) else EXIT_NETWORK
 
-    # 分库运行时要用 sources.json 才能按需下载 book-*.db
-    try:
-        import shutil as _shutil
-        _shutil.copyfile(manifest_path, os.path.join(data_dir, "sources.json"))
-    except OSError:
-        pass
     payload["ok"] = True
     payload["db"] = db_path
     if os.path.exists(db_path):

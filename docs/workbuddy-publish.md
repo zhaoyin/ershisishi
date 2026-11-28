@@ -4,15 +4,18 @@
 
 ## 1. 产物与复现
 
-当前构建产物（2026-11-28 22:38 实测；体积随 `tools/` 下模块增减而变，重跑命令即可复现当次字节）：
+当前构建产物（2026-11-29 00:2x 实测；体积随 `tools/` 下模块增减而变，重跑命令即可复现当次字节）：
 
 | 项 | 值 |
 | --- | --- |
-| ZIP 路径 | `.dsh/skills/ershisishi/dist/workbuddy-ershisishi-1.2.0.zip` |
-| ZIP 体积 | 140,218 B（约 137 KB，上限 3 MB） |
-| 解压体积 | 334,035 B（约 326 KB） |
-| 条目数 | 23（根 `SKILL.md`、`LICENSE`、`scripts/`、`references/`） |
-| sha256 | `99af62c020f1704d2c8a726424f785f7caad2f71834c9825e5a369cd213c3631` |
+| ZIP 路径 | `.dsh/skills/ershisishi/dist/workbuddy-ershisishi-1.2.1.zip` |
+| ZIP 体积 | 115,557 B（约 113 KB，上限 3 MB） |
+| 解压体积 | 292,745 B（约 286 KB） |
+| 条目数 | 25（根 `SKILL.md`、`LICENSE`、`scripts/`、`references/` 3 篇、`assets/`） |
+| sha256 | `4f5c02e83b0db38a9de6db915193713801a9ca3c142002298adb082972bbe807` |
+
+> 版本史：`1.2.0`（152,823 B）提交审核后被判「资产包缺少必需资源 2 项」而退回，原因与修复见第 8 节；
+> `1.2.1` 是修复版：参考文档由 4 篇减为 3 篇、打包新增引用路径闸门（第 8 节），并按新用户路径修掉 8 处运行期缺陷（第 9 节）。
 
 复现：
 
@@ -35,8 +38,12 @@ scripts/bootstrap.py     # 首次使用下载数据
 scripts/sources.json     # 数据清单（build_id、资产、镜像）
 scripts/wenku.py         # 三条主命令 search / locate / verify
 scripts/wk/*.py          # 检索、入库、分类、审计模块
-references/*.md          # 朝代消歧、辨伪清单、讲史协议等参考
+references/*.md          # 朝代消歧、猜谜规程、辨伪清单（白名单：PACKAGED_REFERENCES）
+assets/icon.svg          # 图标
 ```
+
+`references/maintenance.md`（旧技能工具链的维护编年）**不进包**：它记录的脚本在新库已不存在，属于仓库史料。
+参考文档打包时会做一次 `tools/` → `scripts/` 的目录名改写（仓库布局 → 包内布局），改完再逐条校验引用路径存在。
 
 `catalog.db` 与按书分库**不进包**：平台限 3 MB，数据由 `bootstrap.py` 首次使用时下载。
 
@@ -44,9 +51,9 @@ references/*.md          # 朝代消歧、辨伪清单、讲史协议等参考
 
 | 规则 | 本包的做法 |
 | --- | --- |
-| ZIP ≤3 MB | 实测 137 KB；打包前校验解压体积与 ZIP 体积两道闸，超限退出码 1 |
+| ZIP ≤3 MB | 实测 108 KB（1.2.1）；打包前校验解压体积与 ZIP 体积两道闸，超限退出码 1 |
 | 根目录直接放 `SKILL.md` | 条目名就叫 `SKILL.md`，不带目录前缀 |
-| 一级目录只允许 `scripts/ references/ templates/ assets/` | 只出现前两个；根上另有 `SKILL.md` 与 `LICENSE` 两个文件 |
+| 一级目录只允许 `scripts/ references/ templates/ assets/` | 只出现 `scripts/`、`references/`、`assets/` 三个；根上另有 `SKILL.md` 与 `LICENSE` 两个文件 |
 | 不得含 `__MACOSX`、`.DS_Store` | 收集阶段按名字跳过，写盘后再断言一次 |
 | 8 个必填字段 | `name`、`display_name`、`display_name_en`、`description`、`description_zh`、`description_en`、`version`、`author`，缺一个即失败 |
 | `examples_zh`／`examples_en` ≤3 条 | 各 3 条 |
@@ -67,7 +74,7 @@ references/*.md          # 朝代消歧、辨伪清单、讲史协议等参考
    把 `size` 与 `sha256` 填进 `platform/workbuddy/sources.json`，`build_id` 用日期加序号（如 `2026-11-30.1`），再把 `catalog.db.xz` 上传到 GitHub Release 与 Gitee Release，标签名等于 `build_id`，两个 `mirrors.base` 指向真实下载地址。
 3. **自检清单**（全部通过再上传）：
    ```bash
-   python3 tools/build_workbuddy_pkg.py --strict     # 退出码 0 且无 ⚠
+   python3 tools/build_workbuddy_pkg.py --strict     # 退出码 0 且无 ⚠；含「参考文档引用路径必须存在」闸门
    python3 platform/workbuddy/scripts/bootstrap.py --check   # 至少一个源可用
    python3 -m unittest tests.test_workbuddy_pkg -v
    ```
@@ -92,10 +99,10 @@ python3 scripts/bootstrap.py --json
 ```
 
 - 缓存目录：macOS / Linux `~/.workbuddy/cache/ershisishi/<build_id>/`，Windows `%USERPROFILE%\.workbuddy\cache\ershisishi\<build_id>\`，`HANQING_CACHE_DIR` 可整体覆盖。
-- 已有 `catalog.db` 时直接返回，不重复下载。
+- 已有目录库时直接返回，不重复下载；**缓存已就绪也会把清单复制进数据目录**（分库按需下载要靠它）。
 - 单资产跨源最多重试 3 次；仍失败会打印试过的 URL，并提示用 `--from` 手动放置。
 - `sources.json` 里 `sha256` 为空时 `bootstrap.py` **拒绝下载**：宁可报错，也不把未校验的数据写进缓存。
-- 库文件落在缓存目录，而 `scripts/wenku.py` 默认找包内 `<包>/data/wenku.db`，所以首次使用按 bootstrap 打印的 `--db <缓存>/catalog.db` 传参（`SKILL.md` 已写明这条兜底）。
+- **库定位**：`scripts/wenku.py` 不带 `--db` 时依次找 显式路径 → 包内 `data/wenku.db` → 缓存里最新的 `catalog.db`／`wenku.db`。所以 bootstrap 之后直接 `search` 就能用，`--db` 只在缓存有多份数据或换了目录时需要。
 
 ## 6. 许可证与文字版权
 
@@ -107,10 +114,10 @@ python3 scripts/bootstrap.py --json
 ## 7. 发布前检查清单
 
 - [x] `tools/wenku.py` 已有 `search` / `locate` / `verify`（打包时仍会检查这三个词，缺失即告警，`--strict` 阻断）。
-- [ ] `sources.json` 的 `size`、`sha256` 填成真实值，`mirrors.base` 换成真实 Release 地址（现在仍是占位地址，`--strict` 会因此失败）。
-- [ ] `catalog.db` 已构建（`data/` 目前为空）并压缩为 `catalog.db.xz`，两个镜像都能下载，`--check` 至少一个源可用。
-- [ ] 首次使用路径打通：让 `scripts/wenku.py` 默认读取 `~/.workbuddy/cache/ershisishi/<build_id>/catalog.db`（当前需显式 `--db`）。
-- [ ] 技能图标、详情页长文案在平台后台补齐（本仓库不存图）。
+- [x] `sources.json` 的 `size`、`sha256`、`mirrors.base` 都是真实值（`tools/publish.py --verify-local` PASS；`bootstrap --check` 实测 gitee 602 KB/s、github 超时）。
+- [x] `catalog.db` 已构建并切分发行：`dist/release/assets/` 28 个资产（catalog 3.7 MB + 27 本），GitHub/Gitee Release `v1.2.0` 均已上传。
+- [x] 首次使用路径打通：`scripts/wenku.py` 不带 `--db` 时自动读缓存里最新的 `catalog.db`；`bootstrap` 在缓存已就绪时也补写 `sources.json`（否则按需下载缺书必失败）。
+- [ ] 技能图标、详情页长文案在平台后台补齐（包内 `assets/icon.svg` 只是图标文件）。
 - [ ] 审核通过后记录上线版本号与 `build_id`，写回本文件「产物与复现」表格。
 
 
@@ -178,3 +185,72 @@ CI 会：拉上游语料（`tools/fetch_corpus.py`）→ 构建单库 → enrich
   `bootstrap.py` / `wk/library.py` 按源取对应的 size/sha256 校验，两套资产不会互相误判。
 - 实测（Gitee）：首次 bootstrap 6.3 s 自动选 Gitee；首问 5.7 s、二问 6.2 s；`accept_remote` 10/10 PASS。
 - 包：`dist/workbuddy-ershisishi-1.2.0.zip`，152,823 B，sha256 `d77bf9e2…`，`--strict` 通过。
+
+
+## 8. 审核退回（1.2.0）与 1.2.1 的修复
+
+**审核结论**（2026-11-29 00:05）：资产包缺少必需资源 2 项——文件 `tools/rag.py`（`references/dynasty-disambiguation.md` 引用）、
+文件 `tools/check_guess.py`（`references/guess-protocol.md` 引用）；评级「内置文件缺失」。
+
+**根因**：`references/` 下的四篇文档是旧技能 `ershisishi-wenbai` 时期写的，命令仍按旧工具链写（`rag.py`／`check_guess.py`／
+`pick_story.py`／`selftest.py`／`factcheck.py`、`02/03/06` 文本索引、Windows 绝对路径）。新库（SQLite 版）只有
+`scripts/wenku.py` 一条入口，且平台不允许 `tools/` 一级目录 —— 文档指向的文件在包里根本不可能存在。审核按「文档提到的文件必须随包」
+逐条比对，于是判缺件。这不是漏打包，而是**文档没随架构迁移**。
+
+**修复**：
+
+1. 三篇参考文档按现役 CLI 重写（`search`／`locate`／`verify`／`case`／`table`／`story`），删掉全部已不存在脚本与文本索引的引用；
+   文档里的实测数字（`元嘉` 按书计数、同名文件 89 组／187 个、高欢本传）都用新库重算后写回。
+2. `references/maintenance.md` 标注为旧技能归档，**不进包**（打包白名单 `PACKAGED_REFERENCES`）。
+3. 打包新增两道闸（`tools/build_workbuddy_pkg.py`）：
+   - **布局改写**：`references/*.md` 里的 `tools/` 统一改写为包内 `scripts/`；
+   - **引用校验**：改写后逐条比对 `scripts/ references/ assets/` 路径是否真的在包里，缺一个就退出码 1 并打印「引用了包内不存在的文件」。
+4. 包内代码的提示语改为按实际位置打印入口（`wk.cli_hint`），包里显示 `python3 scripts/wenku.py …`，仓库里显示 `tools/wenku.py …`。
+
+**验收**（全部实跑）：
+
+```bash
+python3 tools/build_workbuddy_pkg.py --strict        # rc=0；25 条目；115,557 B；sha256 4f5c02e8…
+python3 -m unittest tests.test_workbuddy_pkg -v      # 43 tests OK（含「缺件即拒」「布局改写」「白名单」三组新用例）
+unzip -q dist/workbuddy-ershisishi-1.2.1.zip -d /tmp/wb_audit
+grep -rn "tools[/\\]" /tmp/wb_audit | wc -l          # 0
+cd /tmp/wb_audit && HANQING_CACHE_DIR=/tmp/nocache python3 scripts/wenku.py search 元嘉   # 提示「先准备数据：python3 scripts/wenku.py bootstrap」
+cd /tmp/wb_audit && python3 scripts/wenku.py search 元嘉 --limit 2 --db <仓库>/data/wenku.db   # 命中《宋书·卷二十六》
+```
+
+重新提交时版本为 **1.2.1**（已上架版本不可覆盖，内容改动必须递增版本）。
+
+
+## 9. 运行期审核（第二轮，2026-11-29）
+
+第一轮只修了「文档引用的文件不在包里」。同样的思路往下一层走：把发布包当**新用户**跑一遍
+（解包 → 空缓存 → bootstrap → 提问 → 讲史 → 核验），又抓出 8 处「不报错、但结论会错」的问题。
+
+| # | 症状 | 根因 | 处理 |
+| --- | --- | --- | --- |
+| 1 | bootstrap 之后不带 `--db` 仍报「数据库不存在」，且提示 `build --corpus corpus`（用户根本没有 corpus） | `resolve_db` 只认缓存里的 `wenku.db`，不认实际下载的 `catalog.db`；错误提示写死开发者命令 | 缓存同时搜 `catalog.db`／`wenku.db` 取最新；提示按布局分岔（仓库 build／发布包 bootstrap） |
+| 2 | 只下了 1/27 部、或某本书缺库时，检索打印「判定：无据」并 rc=0 | 分库 `search` 把"没读到"当成"没有" | 新增 `DataNotReady`：缺书／覆盖不全时明确报「数据未就绪…无法判定「无据」」并 rc=1；路由没命中先回退搜已下载的书 |
+| 3 | 缺书时 `verify` 抛 `sqlite3.OperationalError: no such table: passage` | 分库 verify 回落到只有元数据的 catalog 去查引文 | catalog 只核书目；引文核不了给 WARN（缺书、或答案没写《书名》） |
+| 4 | 包内讲史不可用：`story draw` 只给 `path:line`，窗口正文读不到（包内没有 corpus） | 缺「按签号取正文」的能力 | 新增 `story show '#签号' [--context N]`；`draw` 输出直接附取正文命令 |
+| 5 | `--no-repeat` 从不生效 | 新 CLI 只读台账、没人写 | `record_draw()` 抽到即按旧格式追加（仓库写旧台账目录，包内写缓存目录；`HANQING_DRAW_LOG` 可覆盖） |
+| 6 | 缓存已就绪时第二次 bootstrap 不写 `sources.json`，之后按需下载缺书必失败 | 早退分支在复制清单之前 | `ensure_manifest()` 提前到创建数据目录之后，两条分支都覆盖 |
+| 7 | 分库下 `search --book 宋书` 仍按路由挑书，可能去下错的书 | `Library` 没把 `--book` 当硬约束 | `book_id_for()` 解析书代码／书名／目录名，指定后只查那一本 |
+| 8 | 包内 `SKILL.md` 不引用 `references/`，没写讲史／数据授权／依赖；`audit/stat/doctor` 被写成通用命令（分库不可用） | 首轮只改文档内容，没补包内入口 | 新增「参考资料」「讲史」「数据来源与授权」「环境」四节；体检命令注明只支持单库版。正文 88 → 116 行（上限 200） |
+
+**已知限制（有意留白，写在这里而不是藏着）**：`catalog.book_fts` 是**紧凑路由**（卷题＋每卷前 400 字＋人名＋案件关键词＋故事窗首句，约 2 MB），
+不是全量正文倒排（全量约 38 MB）。未下载的书里的罕见深层词可能路由不到——所以覆盖不全时一律不判「无据」，
+提示用户 `bootstrap --all`（约 130 MB）或 `--book <书>` 定向。等 catalog 体积不再是问题时再把 `book_fts` 换成全量，这条限制即可去掉。
+
+验收（全部实跑）：
+
+```bash
+python3 tools/build_workbuddy_pkg.py --strict --check   # rc=0；25 条目；115,557 B；sha256 4f5c02e8…
+python3 -m unittest discover -s tests                   # 179 tests OK（新增 11 项分库运行时用例）
+# 解包 → 只放 catalog + 明史 的缓存
+python3 scripts/wenku.py search 李自成                  # 不带 --db，命中《明史·卷三百九》
+python3 scripts/wenku.py story draw --book 24明史文白   # 抽签并记账
+python3 scripts/wenku.py story show '#E4BC05'           # 取窗口正文（[原文] + [译文]）
+python3 scripts/wenku.py search 元嘉 --book 宋书        # 缺书：数据未就绪（rc=1），不再说「无据」
+python3 scripts/wenku.py verify 答案.txt                # 缺书：WARN，不 traceback
+grep -rn "tools[/\\]" . | wc -l                        # 0
+```

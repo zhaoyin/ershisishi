@@ -29,6 +29,7 @@ python3 tools/wenku.py audit --corpus corpus
 | 案件出处 | `python3 tools/wenku.py case 胡惟庸案` |
 | 表卷可用性 | `python3 tools/wenku.py table 清史稿 卷一百七十七` |
 | 讲史抽签 | `python3 tools/wenku.py story draw --seed 7` |
+| 取窗口正文 | `python3 tools/wenku.py story show '#A1B2C3' --context 5` |
 | 续讲 | `python3 tools/wenku.py story next "18旧五代史/现代文/101_卷一百一（汉书）·隐帝纪上_现代汉语.md" 58` |
 | 引文核验 | `python3 tools/wenku.py verify 答案.txt` |
 | 零丢失审计 | `python3 tools/wenku.py audit --corpus corpus` |
@@ -57,7 +58,7 @@ tools/wenku.py           CLI
 tools/wk/                核心包（classify/ingest/search/person/story/cases/tables/verify/audit）
 tools/bench.py           性能基准
 tests/                   unittest（含零丢失审计、检索、核验、人物、案件、WorkBuddy 打包）
-references/              政权消歧、猜谜规程、辨伪清单、维护手册
+references/              政权消歧、猜谜规程、辨伪清单（进发布包）；维护手册为旧技能归档，不进包
 platform/workbuddy/      WorkBuddy 开放平台发布包（薄包 + 多源下载器）
 ```
 

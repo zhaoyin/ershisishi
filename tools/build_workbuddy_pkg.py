@@ -5,6 +5,15 @@
 scripts/ references/ templates/ assets/、不得含 __MACOSX 与 .DS_Store。
 本脚本先校验再打包，任一项失败以退出码 1 报出原因。
 
+两条与审核直接相关的规则：
+
+1. **参考文档里的入口路径必须真的在包里**：审核会逐条比对参考文档提到的文件，
+   缺一个就判「内置文件缺失」。仓库布局叫 `tools/`，包内叫 `scripts/`（平台不允许
+   `tools/` 一级目录），所以打包时对 `references/*.md` 做一次 `tools/` → `scripts/`
+   的目录名改写，改写后再逐条校验引用路径存在（`validate_reference_paths`）。
+2. **只发布面向用户的参考文档**：`references/` 下的维护日志（记录旧技能工具链）不进包，
+   白名单见 `PACKAGED_REFERENCES`；新增参考文档要同时登记进白名单。
+
 用法：
   python3 tools/build_workbuddy_pkg.py                 # 校验 + 生成 dist/workbuddy-ershisishi-<version>.zip
   python3 tools/build_workbuddy_pkg.py --check         # 只校验，不生成
@@ -42,6 +51,16 @@ ROOT_ALLOWED = {"SKILL.md", "LICENSE", "scripts", "references", "templates", "as
 JUNK_PARTS = {".DS_Store", "__MACOSX", "Thumbs.db"}
 WENKU_COMMANDS = ("search", "locate", "verify")
 COMPRESS_LEVEL = 9
+
+# 进发布包的参考文档白名单。maintenance.md 记录的是旧技能（ershisishi-wenbai）的
+# 工具链与编年，脚本在新库已不存在，属于仓库史料而非用户文档，故不进包。
+PACKAGED_REFERENCES = (
+    "dynasty-disambiguation.md",
+    "guess-protocol.md",
+    "pseudo-history-checklist.md",
+)
+# 参考文档里出现的包内路径：scripts/ references/ assets/ 三段之一
+PACKAGE_PATH_RE = re.compile(r"(?:scripts|references|assets)/[A-Za-z0-9_.\-/]+")
 
 
 class PackageError(Exception):
@@ -185,7 +204,7 @@ def _is_junk(path: Path) -> bool:
     return any(part in JUNK_PARTS for part in path.parts)
 
 
-def _gather(base: Path, prefix: str, skipped: list):
+def _gather(base: Path, prefix: str, skipped: list, allow=None, excluded=None):
     found = []
     for item in sorted(base.rglob("*")):
         if not item.is_file():
@@ -195,46 +214,100 @@ def _gather(base: Path, prefix: str, skipped: list):
         if _is_junk(item):
             skipped.append(str(item))
             continue
+        if allow is not None and item.name not in allow:
+            if excluded is not None:
+                excluded.append(f"{prefix}/{item.relative_to(base).as_posix()}")
+            continue
         found.append((f"{prefix}/{item.relative_to(base).as_posix()}", item))
     return found
 
 
-def collect_entries(root: Path, skipped: list):
-    """按平台布局收集待打包文件；references/templates/assets 由包目录优先。"""
+def collect_entries(root: Path, skipped: list, excluded: list):
+    """按平台布局收集待打包文件；references/templates/assets 由包目录优先。
+
+    返回 (arcname, 源路径, 是否按包内布局改写)。改写只作用于参考文档：
+    仓库里叫 tools/ 的入口，在包里叫 scripts/。
+    """
     pkg_dir = root / "platform" / "workbuddy"
     entries = []
 
-    entries.append(("SKILL.md", pkg_dir / "SKILL.md"))
+    entries.append(("SKILL.md", pkg_dir / "SKILL.md", False))
     license_path = root / "LICENSE"
     if not license_path.is_file():
         raise PackageError(f"缺少 LICENSE（AGPL-3.0 需随包分发）：{license_path}")
-    entries.append(("LICENSE", license_path))
+    entries.append(("LICENSE", license_path, False))
 
-    entries.append(("scripts/bootstrap.py", pkg_dir / "scripts" / "bootstrap.py"))
-    entries.append(("scripts/sources.json", pkg_dir / "sources.json"))
+    entries.append(("scripts/bootstrap.py", pkg_dir / "scripts" / "bootstrap.py", False))
+    entries.append(("scripts/sources.json", pkg_dir / "sources.json", False))
     wenku_entry = root / "tools" / "wenku.py"
     if not wenku_entry.is_file():
         raise PackageError(f"缺少 CLI：{wenku_entry}")
-    entries.append(("scripts/wenku.py", wenku_entry))
+    entries.append(("scripts/wenku.py", wenku_entry, False))
 
     wk_dir = root / "tools" / "wk"
     if wk_dir.is_dir():
-        entries.extend(_gather(wk_dir, "scripts/wk", skipped))
+        entries.extend((name, path, False) for name, path in _gather(wk_dir, "scripts/wk", skipped))
 
     for dirname in ("references", "templates", "assets"):
-        from_pkg = _gather(pkg_dir / dirname, dirname, skipped) if (pkg_dir / dirname).is_dir() else []
-        from_root = _gather(root / dirname, dirname, skipped) if (root / dirname).is_dir() else []
-        entries.extend(from_pkg or from_root)
+        allow = PACKAGED_REFERENCES if dirname == "references" else None
+        from_pkg = (_gather(pkg_dir / dirname, dirname, skipped, allow, excluded)
+                    if (pkg_dir / dirname).is_dir() else [])
+        from_root = (_gather(root / dirname, dirname, skipped, allow, excluded)
+                     if (root / dirname).is_dir() else [])
+        picked = from_pkg or from_root
+        entries.extend((name, path, dirname == "references") for name, path in picked)
 
-    missing = [str(path) for _, path in entries if not path.is_file()]
+    missing = [str(path) for _, path, _ in entries if not path.is_file()]
     if missing:
         raise PackageError("以下文件不存在：\n  " + "\n  ".join(missing))
     return entries
 
 
+def repack_reference_bytes(payload: bytes) -> bytes:
+    """仓库布局 → 包内布局：参考文档里的 `tools/` 入口在包里叫 `scripts/`。
+
+    只改这一层目录名，不动内容其余部分；`tools\\`（Windows 写法）一并归一为 POSIX。
+    """
+    text = payload.decode("utf-8")
+    text = text.replace("tools\\", "scripts/").replace("tools/", "scripts/")
+    return text.encode("utf-8")
+
+
+def _payload(entry) -> bytes:
+    arcname, source, repack = entry
+    payload = source.read_bytes()
+    return repack_reference_bytes(payload) if repack else payload
+
+
+def validate_reference_paths(entries) -> list:
+    """包内参考文档提到的 scripts/ references/ assets/ 路径必须真的在包里。
+
+    审核的「资产包缺少必需资源」就是这一条：文档说 `tools/rag.py`，包里没有这个文件。
+    目录级引用（`scripts/wk/`）按前缀认。
+    """
+    names = [arcname for arcname, _, _ in entries]
+    name_set = set(names)
+    errors = []
+    for entry in entries:
+        arcname = entry[0]
+        if not arcname.endswith(".md"):
+            continue
+        text = _payload(entry).decode("utf-8")
+        seen = set()
+        for raw in PACKAGE_PATH_RE.findall(text):
+            path = raw.rstrip(".,;:：，。；、")
+            if not path or path in seen:
+                continue
+            seen.add(path)
+            if path in name_set or any(n.startswith(path + "/") for n in names):
+                continue
+            errors.append(f"{arcname} 引用了包内不存在的文件：{path}")
+    return errors
+
+
 def validate_entries(entries) -> list:
     errors = []
-    names = [arc for arc, _ in entries]
+    names = [arcname for arcname, _, _ in entries]
     if "SKILL.md" not in names:
         errors.append("ZIP 根目录缺少 SKILL.md")
     if len(names) != len(set(names)):
@@ -249,7 +322,7 @@ def validate_entries(entries) -> list:
             errors.append(f"一级条目不允许：{top}")
         if any(part in JUNK_PARTS for part in name.split("/")):
             errors.append(f"条目含垃圾文件：{name}")
-    total = sum(path.stat().st_size for _, path in entries)
+    total = sum(path.stat().st_size for _, path, _ in entries)
     if total > SIZE_LIMIT:
         errors.append(f"解压后总大小 {total} B 超过 {SIZE_LIMIT} B 上限")
     return errors
@@ -265,8 +338,9 @@ def write_zip(entries, out_path: Path) -> dict:
     total = 0
     with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED,
                          compresslevel=COMPRESS_LEVEL) as archive:
-        for arcname, source in sorted(entries, key=lambda item: item[0]):
-            payload = source.read_bytes()
+        for entry in sorted(entries, key=lambda item: item[0]):
+            arcname = entry[0]
+            payload = _payload(entry)
             total += len(payload)
             info = zipfile.ZipInfo(arcname, date_time=FIXED_TIME)
             info.create_system = 3
@@ -307,14 +381,16 @@ def build(root: Path, out_dir: Path, *, check_only=False, strict=False) -> dict:
     warnings.extend(manifest_warnings)
 
     skipped = []
-    entries = collect_entries(root, skipped)
+    excluded = []
+    entries = collect_entries(root, skipped, excluded)
     errors.extend(validate_entries(entries))
+    errors.extend(validate_reference_paths(entries))
     if skipped:
         warnings.append(f"已跳过 {len(skipped)} 个垃圾文件（.DS_Store 等）")
 
-    wenku_entry = dict(entries).get("scripts/wenku.py")
-    if wenku_entry is not None:
-        warnings.extend(inspect_wenku_cli(wenku_entry))
+    wenku_path = next((path for arcname, path, _ in entries if arcname == "scripts/wenku.py"), None)
+    if wenku_path is not None:
+        warnings.extend(inspect_wenku_cli(wenku_path))
 
     version = (meta.get("version") or "0.0.0").strip()
     safe_version = re.sub(r"[^0-9A-Za-z._-]", "-", version)
@@ -324,8 +400,9 @@ def build(root: Path, out_dir: Path, *, check_only=False, strict=False) -> dict:
         "ok": not blocking,
         "version": version,
         "out": str(zip_path),
-        "entries": [name for name, _ in entries],
-        "uncompressed_bytes": sum(path.stat().st_size for _, path in entries),
+        "entries": [arcname for arcname, _, _ in entries],
+        "excluded": excluded,
+        "uncompressed_bytes": sum(path.stat().st_size for _, path, _ in entries),
         "errors": errors,
         "warnings": warnings,
     }
@@ -362,6 +439,9 @@ def _print_report(report: dict, check_only: bool) -> None:
           f"examples ≤{MAX_EXAMPLES} / 无「冒号+空格」/ 正文 ≤{BODY_LINE_LIMIT} 行）")
     print(f"✓ 包内条目 {len(report['entries'])} 个，解压 {_human(report['uncompressed_bytes'])}"
           f"（上限 {_human(SIZE_LIMIT)}）")
+    if report.get("excluded"):
+        print(f"（不进包）references/ 下 {len(report['excluded'])} 个文件："
+              f"{'、'.join(report['excluded'])}")
     if check_only:
         print(f"（--check）未生成 ZIP：{report['out']}")
         return

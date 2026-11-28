@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import pathlib
+import os
 import subprocess
 import sys
 import unittest
@@ -60,9 +61,11 @@ class TestSplitLibrary(unittest.TestCase):
 @unittest.skipUnless(CATALOG.exists(), "分库尚未构建")
 class TestSplitCli(unittest.TestCase):
     def run_cli(self, *args):
+        # 抽签会写台账：测试一律重定向到 /dev/null，别污染仓库里的 _draw_log.md
+        env = {**os.environ, "HANQING_DRAW_LOG": os.devnull}
         return subprocess.run(
             [sys.executable, str(ROOT / "tools" / "wenku.py"), *args, "--db", str(CATALOG)],
-            capture_output=True, text=True, cwd=ROOT,
+            capture_output=True, text=True, cwd=ROOT, env=env,
         )
 
     def test_search(self):

@@ -15,7 +15,18 @@
 - audit    : 零丢失审计（字节级重建）
 - doctor   : 完整性与性能门槛
 """
+from pathlib import Path as _Path
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 SKILL_NAME = "ershisishi"
 DISPLAY_NAME = "二十四史与资治通鉴"
+
+
+def cli_hint(*args: str) -> str:
+    """入口命令提示：按文件实际位置打印（仓库布局与发布包布局自动适配）。"""
+    entry = _Path(__file__).resolve().parent.parent / "wenku.py"
+    try:
+        entry = entry.relative_to(_Path.cwd().resolve())
+    except ValueError:
+        pass
+    return " ".join(("python3", entry.as_posix(), *args))

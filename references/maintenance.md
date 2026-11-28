@@ -1,5 +1,12 @@
 # 维护手册（按需加载）
 
+> ⚠ **归档文件（2026-11-29 标注）**：本文件记录的是**旧技能 `ershisishi-wenbai`**（2026-09／10 时期）的
+> 工具链与修复编年，其中 `rag.py`／`selftest.py`／`q.py`／`pick_story.py`／`factcheck.py`／`make_indexes.py`
+> 等脚本**在新库（`ershisishi`，SQLite 版）已不存在**，`tools/facts/`、`tools/aliases.md` 等数据文件也已迁走。
+> 新库的建库与体检见 `SKILL.md`「环境与维护」与 `docs/`。
+> 本文件**不进 WorkBuddy 发布包**（打包白名单见 `tools/build_workbuddy_pkg.py` 的 `PACKAGED_REFERENCES`），
+> 只作为仓库内的历史证据保留；阅读时按"当时如何"理解，不要照抄里面的命令。
+
 > 本文件收**日常检索用不到**的内容：索引重建、加数据入口、表卷 OCR 管线、体检与环境注意事项。
 > 只有要改语料／改脚本／跑 OCR 时才读它。
 

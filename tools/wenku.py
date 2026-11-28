@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -16,7 +17,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from wk import __version__, audit, db, format as fmt, ingest, search  # noqa: E402
+from wk import __version__, audit, cli_hint, db, format as fmt, ingest, search  # noqa: E402
+from wk.library import DataNotReady  # noqa: E402
 
 DEFAULT_CORPUS = ROOT / "corpus"
 DEFAULT_INDEXES = ROOT / "sources" / "indexes"
@@ -25,19 +27,43 @@ CACHE_ROOT = Path(os.environ.get("HANQING_CACHE_DIR") or
                   (Path.home() / ".workbuddy" / "cache" / "ershisishi"))
 
 
+def _cache_databases() -> list[Path]:
+    """缓存目录里能直接用的库：分库版的 catalog.db 与单库版的 wenku.db，按改动时间新→旧。"""
+    if not CACHE_ROOT.is_dir():
+        return []
+    found: list[Path] = []
+    for pattern in ("**/catalog.db", "**/wenku.db"):
+        found.extend(CACHE_ROOT.glob(pattern))
+    return sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
+
+
 def resolve_db(explicit: str | None) -> Path:
-    """显式路径 > 包内 data/wenku.db > WorkBuddy 缓存目录里最新一份。"""
+    """显式路径 > 包内 data/wenku.db > 缓存目录里最新一份（catalog.db 或 wenku.db）。
+
+    缓存那一步是发布包的默认路径：bootstrap 只下 catalog.db，若这里不认它，
+    首次使用就必须手工补 --db，而文档只把它写成兜底。
+    """
     if explicit:
         p = Path(explicit)
+        if p.is_dir():
+            for name in ("catalog.db", "wenku.db"):
+                if (p / name).is_file():
+                    return p / name
         if p.exists():
             return p
     if (ROOT / "data" / "wenku.db").exists():
         return ROOT / "data" / "wenku.db"
-    if CACHE_ROOT.is_dir():
-        cands = sorted(CACHE_ROOT.glob("**/wenku.db"), reverse=True)
-        if cands:
-            return cands[0]
+    cands = _cache_databases()
+    if cands:
+        return cands[0]
     return Path(explicit) if explicit else ROOT / "data" / "wenku.db"
+
+
+def _data_hint() -> str:
+    """取数入口按布局分岔：仓库里没有库要 build，发布包里没有库要 bootstrap 下载。"""
+    if (ROOT / "corpus").is_dir():
+        return cli_hint("build", "--corpus", "corpus")
+    return cli_hint("bootstrap")
 
 
 def _is_split(path) -> bool:
@@ -63,7 +89,11 @@ def _library(args):
 def _conn(args):
     path = resolve_db(getattr(args, "db", None))
     if not path.exists():
-        sys.exit(f"数据库不存在：{path}\n先运行：python3 tools/wenku.py build --corpus corpus")
+        sys.exit(
+            f"数据库不存在：{path}\n"
+            f"先准备数据：{_data_hint()}\n"
+            f"（发布包首次使用运行 bootstrap；也可用 --db 指定已下载的 catalog.db）"
+        )
     return db.open_db(path, readonly=not getattr(args, "write", False))
 
 
@@ -93,7 +123,7 @@ def cmd_build(args) -> int:
 def cmd_enrich(args) -> int:
     path = resolve_db(getattr(args, "db", None))
     if not path.exists():
-        sys.exit(f"数据库不存在：{path}\n先运行：python3 tools/wenku.py build --corpus corpus")
+        sys.exit(f"数据库不存在：{path}\n先运行：{cli_hint('build', '--corpus', 'corpus')}")
     conn = db.open_db(path)
     sources = Path(args.sources)
     counts: dict[str, int] = {}
@@ -128,6 +158,28 @@ def cmd_enrich(args) -> int:
 
 
 # ------------------------------------------------------------------ 查询
+def _draw_log_path() -> Path:
+    """抽签台账落点：仓库布局写旧台账所在目录；发布包写缓存目录（安装目录可能只读）。"""
+    override = os.environ.get("HANQING_DRAW_LOG")
+    if override:
+        return Path(override)
+    if (ROOT / "tools").is_dir():
+        return ROOT / "tools" / "_draw_log.md"
+    return resolve_db(None).parent / "_draw_log.md"
+
+
+def _fail_data_not_ready(func):
+    """分库缺书时按工具失败退出（rc=1），不把零命中伪装成「无据」。"""
+    @functools.wraps(func)
+    def wrapper(args):
+        try:
+            return func(args)
+        except DataNotReady as exc:
+            sys.exit(str(exc))
+    return wrapper
+
+
+@_fail_data_not_ready
 def cmd_search(args) -> int:
     conn = _conn(args)
     t0 = time.perf_counter()
@@ -181,6 +233,7 @@ def _person_in_question(conn, q: str) -> str | None:
     return max(names, key=len) if names else None
 
 
+@_fail_data_not_ready
 def cmd_ask(args) -> int:
     """自然语言入口：先认人（字号/本传），再回落到全文证据块。"""
     conn = _conn(args)
@@ -196,7 +249,7 @@ def cmd_ask(args) -> int:
             evs = search.search(conn, hit, limit=args.limit)
         print(fmt.render(evs, header=f"# 全文证据「{hit}」→ {len(evs)} 段",
                          verdict="判定：有据" if evs else "判定：无据"))
-        print(f"\n下一步：python3 tools/wenku.py search {hit}")
+        print(f"\n下一步：{cli_hint('search', hit)}")
         return 0
     term = _NOISE_RE.sub(" ", q).strip(" 的了")
     term = max(term.split(), key=len) if term else q
@@ -242,17 +295,49 @@ def cmd_story(args) -> int:
                 conn, seed=args.seed, book=args.book, person=args.person,
                 dynasty=args.dynasty, count=args.count, no_repeat=args.no_repeat,
                 min_score=args.min_score,
-                log_path=ROOT / "tools" / "_draw_log.md",
+                log_path=_draw_log_path(),
             )
         except ValueError as exc:
             sys.exit(f"抽签失败：{exc}")
         if not picks:
             print("抽签失败：无可用窗口")
             return 1
+        if not story.record_draw(_draw_log_path(), picks):
+            print("（台账写入失败：--no-repeat 本次不生效）", file=sys.stderr)
         for p in picks:
             print(f"签号 #{p['ticket']}")
             print(f"  《{p.get('book')}·{p.get('juan') or ''}》 {p['path']}:{p['line_start']}-{p['line_end']}｜情节分 {p['score']}")
             print(f"  首句：{p.get('first_sentence') or ''}")
+            print(f"  取正文：{cli_hint('story', 'show', '#' + p['ticket'])}")
+        return 0
+    if args.action == "show":
+        ticket = (args.path or "").strip().lstrip("#＃").upper()
+        if not ticket:
+            sys.exit(f"story show 需要签号：{cli_hint('story', 'show', '#A1B2C3')}")
+        row = conn.execute(
+            "SELECT w.line_start, w.line_end, v.path, v.juan, v.book_id, b.title "
+            "FROM story_window w JOIN volume v ON v.id=w.volume_id "
+            "JOIN book b ON b.id=v.book_id WHERE upper(w.ticket)=?",
+            (ticket,),
+        ).fetchone()
+        if row is None:
+            sys.exit(f"签号 #{ticket} 不对应任何故事窗：先 story draw 抽签，手写签号无效")
+        from wk.library import BookMissing, passages_of
+
+        try:
+            if _is_split(resolve_db(getattr(args, "db", None))):
+                target = _library(args).book_conn(row["book_id"])
+            else:
+                target = conn
+        except (BookMissing, OSError) as exc:
+            sys.exit(f"该窗口的书库未就绪（{exc}）：先运行 bootstrap 下载这本书")
+        ps = passages_of(target, row["path"], row["line_start"], row["line_end"], args.context)
+        print(f"#{ticket} 《{row['title']}·{row['juan'] or ''}》 "
+              f"{row['path']}:{row['line_start']}-{row['line_end']}")
+        for item in ps:
+            print(f"{item['line_start']:>5} [{item['kind']}] {item['raw']}")
+        if not ps:
+            sys.exit(f"该书库已打开但没有取到 {row['path']} 的正文：数据库可能不完整，先运行 bootstrap 重新下载")
         return 0
     if args.action == "next":
         if not args.path:
@@ -268,7 +353,7 @@ def cmd_story(args) -> int:
     if args.action == "check":
         target = args.file or args.path
         if not target:
-            sys.exit("story check 需要答案文件：python3 tools/wenku.py story check 答案.txt")
+            sys.exit(f"story check 需要答案文件：{cli_hint('story', 'check', '答案.txt')}")
         text = sys.stdin.read() if target == "-" else Path(target).read_text("utf-8")
         checks = story.check_answer(conn, text)
         bad = [c for c in checks if c.get("status") == "FAIL"]
@@ -278,6 +363,7 @@ def cmd_story(args) -> int:
     sys.exit("未知 story 动作")
 
 
+@_fail_data_not_ready
 def cmd_verify(args) -> int:
     conn = _conn(args)
     verify = _require("verify", "先运行 enrich")
@@ -415,7 +501,7 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("juan")
 
     st = add("story", cmd_story, "讲史抽签／续讲／校验")
-    st.add_argument("action", choices=["draw", "next", "check"])
+    st.add_argument("action", choices=["draw", "show", "next", "check"])
     st.add_argument("path", nargs="?")
     st.add_argument("line", nargs="?", type=int, default=0)
     st.add_argument("file", nargs="?")
@@ -426,6 +512,7 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument("--count", type=int, default=1)
     st.add_argument("--no-repeat", type=int, default=4)
     st.add_argument("--min-score", type=int, default=25)
+    st.add_argument("--context", type=int, default=0, help="story show：窗口前后各多读几行")
 
     v = add("verify", cmd_verify, "引文核验（交付闸）")
     v.add_argument("file")
