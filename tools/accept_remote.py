@@ -47,9 +47,15 @@ def main(argv=None) -> int:
     ap.add_argument("--keep", action="store_true")
     args = ap.parse_args(argv)
 
-    release = Path(args.release)
-    sources = json.loads((release / "sources.json").read_text("utf-8"))
     base = args.base.rstrip("/")
+    release = Path(args.release)
+    # 优先用镜像上随 Release 一起发布的 sources.json（与资产同源，sha256 才匹配）
+    try:
+        sources = json.loads(fetch(f"{base}/sources.json"))
+        print("清单来源：Release sources.json")
+    except Exception:
+        sources = json.loads((release / "sources.json").read_text("utf-8"))
+        print("清单来源：本地 dist/release/sources.json")
 
     work = Path(tempfile.mkdtemp(prefix="ershisishi-accept-"))
     checks: list[tuple[str, bool, str]] = []
@@ -135,7 +141,8 @@ def main(argv=None) -> int:
         print(f"\n报告：{report}")
         if not args.keep:
             shutil.rmtree(work, ignore_errors=True)
-        return 0 if ok else 1
+        code = 0 if ok else 1
+    return code
 
 
 if __name__ == "__main__":
