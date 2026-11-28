@@ -66,3 +66,13 @@ python3 tools/wenku.py --db dist/release/data/catalog.db search 李自成   # �
 python3 tools/wenku.py --db dist/release/data/catalog.db locate 苏轼
 python3 tools/wenku.py --db dist/release/data/catalog.db verify 答案.txt
 ```
+
+
+## 一键清单与上传
+
+```bash
+python3 tools/publish.py --verify-local
+python3 tools/publish.py --owner <owner> --repo ershisishi --tag 1.2.0 --install-manifest
+python3 tools/publish.py --owner <owner> --repo ershisishi --tag 1.2.0 --github --gitee --cos
+python3 tools/publish.py --owner <owner> --repo ershisishi --tag 1.2.0 --execute --github
+```
