@@ -24,10 +24,16 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: 校验语料
+      - name: 拉取上游语料
+        working-directory: ${{ env.SKILL_DIR }}
+        run: |
+          python3 tools/fetch_corpus.py --force
+
+      - name: 校验语料与运行环境
         working-directory: ${{ env.SKILL_DIR }}
         run: |
           test -d corpus || { echo "缺少 corpus/（27 部语料）"; exit 1; }
+          test "$(find corpus -name '*.md' | wc -l)" = "4408" || { echo "语料文件数不对"; exit 1; }
           python3 -c "import sqlite3;assert sqlite3.sqlite_version_info>=(3,40), sqlite3.sqlite_version"
 
       - name: 构建单库 + 结构化索引
@@ -41,9 +47,9 @@ jobs:
       - name: 分库 + 压缩资产 + 清单
         working-directory: ${{ env.SKILL_DIR }}
         run: |
-          BUILD_ID="${GITHUB_REF_NAME#v}"
           python3 tools/release.py --db data/wenku.db --out dist/release \
-            --build-id "$BUILD_ID" --jobs 4
+            --build-id "$GITHUB_REF_NAME" --jobs 4 \
+            --owner "${{ github.repository_owner }}" --repo "${{ github.event.repository.name }}"
 
       - name: 校验资产（sha256 与清单一致）
         working-directory: ${{ env.SKILL_DIR }}

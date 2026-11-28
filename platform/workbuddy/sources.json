@@ -1,5 +1,5 @@
 {
-  "build_id": "1.1.0",
+  "build_id": "v1.2.0",
   "primary": "catalog.db.xz",
   "assets": {
     "book-10.db.xz": {
@@ -119,18 +119,8 @@
     {
       "id": "github",
       "region": "global",
-      "base": "https://github.com/YOUR_GITHUB/ershisishi/releases/download/{build}/{asset}"
-    },
-    {
-      "id": "gitee",
-      "region": "cn",
-      "base": "https://gitee.com/YOUR_GITHUB/ershisishi/releases/download/{build}/{asset}"
-    },
-    {
-      "id": "cos",
-      "region": "cn",
-      "base": "https://ershisishi.cos.ap-guangzhou.myqcloud.com/{build}/{asset}"
+      "base": "https://github.com/zhaoyin/ershisishi/releases/download/{build}/{asset}"
     }
   ],
-  "note": "分库清单：catalog.db.xz 首用（约 3.7 MB），book-*.db.xz 按需；把 mirrors 里的 YOUR_GITHUB 换成真实 owner/repo，COS 桶名换成真实桶。"
+  "note": "build_id 与 Release tag 一致（v1.2.0）；后续加 Gitee/COS 时在 mirrors 追加，bootstrap 会竞速选源。"
 }
