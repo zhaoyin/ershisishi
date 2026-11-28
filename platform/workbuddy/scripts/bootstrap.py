@@ -159,7 +159,26 @@ def parse_manifest(raw) -> dict:
         for bad in _unknown_placeholders(base):
             raise ManifestError(f"镜像 {mid} 的 base 含未知占位符 {{{bad}}}")
         seen_ids.add(mid)
-        mirrors.append({"id": mid, "base": base})
+        entry = {"id": mid, "base": base}
+        over = mirror.get("assets")
+        if over is not None:
+            if not isinstance(over, dict):
+                raise ManifestError(f"镜像 {mid} 的 assets 必须是对象")
+            norm = {}
+            for aname, aspec in over.items():
+                if not isinstance(aname, str) or not _plain_name(aname):
+                    raise ManifestError(f"镜像 {mid} 的资产名不合法：{aname!r}")
+                if not isinstance(aspec, dict):
+                    raise ManifestError(f"镜像 {mid} 的资产 {aname} 必须是对象")
+                asize = aspec.get("size", 0)
+                asha = aspec.get("sha256", "")
+                if not isinstance(asize, int) or isinstance(asize, bool) or asize < 0:
+                    raise ManifestError(f"镜像 {mid} 的资产 {aname} size 不合法")
+                if not isinstance(asha, str) or not _hex64(asha.strip().lower()):
+                    raise ManifestError(f"镜像 {mid} 的资产 {aname} sha256 不合法")
+                norm[aname] = {"size": asize, "sha256": asha.strip().lower(), "chunks": None}
+            entry["assets"] = norm
+        mirrors.append(entry)
 
     return {"build_id": build_id, "assets": assets, "mirrors": mirrors}
 
@@ -505,18 +524,19 @@ def fetch_asset(name: str, spec: dict, manifest: dict, data_dir: str, *,
     last_error = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         mirror = mirrors[(attempt - 1) % len(mirrors)]
+        mspec = (mirror.get("assets") or {}).get(name, spec)
         url = build_url(mirror["base"], manifest["build_id"], name)
         tried.append(url)
         log(f"  下载 {url}")
         try:
-            _resume_download(url, part_path, spec.get("size") or 0, log)
+            _resume_download(url, part_path, mspec.get("size") or 0, log)
             actual = sha256_file(part_path)
-            if actual != spec["sha256"]:
+            if actual != mspec["sha256"]:
                 if os.path.exists(part_path):
                     os.remove(part_path)
-                raise IntegrityError(f"sha256 不符（期望 {spec['sha256']}，实际 {actual}）")
-            if spec.get("chunks"):
-                _verify_chunks(part_path, spec["chunks"])
+                raise IntegrityError(f"sha256 不符（期望 {mspec['sha256']}，实际 {actual}）")
+            if mspec.get("chunks"):
+                _verify_chunks(part_path, mspec["chunks"])
             written = finalize_asset(name, part_path, data_dir, log)
             return {"asset": name, "status": "downloaded", "mirror": mirror["id"],
                     "url": url, "sha256": actual, "files": written}

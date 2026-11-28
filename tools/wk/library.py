@@ -88,12 +88,15 @@ class Library:
         if not ids:
             ids = self.present_books()          # 路由未命中：只在已下载的书里找
         evs: list[search.Evidence] = []
+        want = max(1, int(limit))
         for bid in ids:
             try:
                 conn = self._book_conn(bid)
             except (BookMissing, OSError):
                 continue
             evs.extend(search.search(conn, term, limit=limit, **kw))
+            if len(evs) >= want:      # 够了就停：避免为了补足条数多下几十 MB
+                break
         _ORDER = {"列传": 0, "本纪": 1, "编年": 2, "世家": 3, "载记": 4, "志": 5, "表": 6, "其他": 7}
         evs.sort(key=lambda e: (0 if e.kind == "原文" else 1, _ORDER.get(e.category, 9), e.path, e.line_start))
         return evs[:limit]
@@ -167,6 +170,7 @@ def fetch_asset(data_dir: Path, asset_name: str) -> Path:
     target = data_dir / asset_name.replace(".xz", "")
     last_err: Exception | None = None
     for mirror in doc.get("mirrors", []):
+        spec_m = (mirror.get("assets") or {}).get(asset_name, spec)
         url = mirror["base"].replace("{asset}", asset_name).replace("{build}", doc.get("build_id", ""))
         try:
             part = target.with_suffix(target.suffix + ".part")
@@ -174,7 +178,7 @@ def fetch_asset(data_dir: Path, asset_name: str) -> Path:
                 while chunk := resp.read(1 << 20):
                     f.write(chunk)
             data = part.read_bytes()
-            if hashlib.sha256(data).hexdigest() != spec["sha256"]:
+            if hashlib.sha256(data).hexdigest() != spec_m["sha256"]:
                 raise ValueError("sha256 不匹配")
             if asset_name.endswith(".xz"):
                 target.write_bytes(lzma.decompress(data))

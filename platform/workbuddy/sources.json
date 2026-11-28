@@ -120,7 +120,126 @@
       "id": "github",
       "region": "global",
       "base": "https://github.com/zhaoyin/ershisishi/releases/download/{build}/{asset}"
+    },
+    {
+      "id": "gitee",
+      "region": "cn",
+      "base": "https://gitee.com/uorder/ershisishi/releases/download/{build}/{asset}",
+      "assets": {
+        "book-10.db.xz": {
+          "size": 836448,
+          "sha256": "2e17e5b7d1011dcf075ac065680b28aad977ed571c9fb02d06f38b1f97f94186"
+        },
+        "book-12.db.xz": {
+          "size": 1229632,
+          "sha256": "4fcd20ad0381476ccf06ab1fe48fcb6d1859d317d783e8f81ad21d3c94d1953e"
+        },
+        "book-13.db.xz": {
+          "size": 1347912,
+          "sha256": "687e24dfe82ea550f764be172427b46650ffc5d326ee165c493a94f2dd72f206"
+        },
+        "book-11.db.xz": {
+          "size": 3016064,
+          "sha256": "88f1cae20e9f4f230613c1117842c12b0ca5d7a6bb111ca917c068998c9ddce9"
+        },
+        "book-14.db.xz": {
+          "size": 3486980,
+          "sha256": "11b1add966262931fd6742745ea5a3a109e538e0939cb2bb006e419a3e3ea4e2"
+        },
+        "book-16.db.xz": {
+          "size": 4339604,
+          "sha256": "7a223df63ae042858d2797e7f576cdf01569b10e6351c95718e0c1cbd886999e"
+        },
+        "book-15.db.xz": {
+          "size": 4235328,
+          "sha256": "3ed2aca1e932d4001b6590a2d72c9bcbead8f00c6364ef2cc9e31b7588c0ee34"
+        },
+        "book-19.db.xz": {
+          "size": 3048708,
+          "sha256": "82bf8cb3258ac9081b0131cbfc98c8490f74029e2a5d88ea5a807436770d2f06"
+        },
+        "book-2.db.xz": {
+          "size": 2671384,
+          "sha256": "26df9a5dd7fef4e6f8f05d2f17a97468b1d6a12f0a1f88b131a7c272097322c1"
+        },
+        "book-20.db.xz": {
+          "size": 1496896,
+          "sha256": "70bfb9a02e4c76da403515c059da88ce4c461561e9574bbe8165c644c46531f6"
+        },
+        "book-1.db.xz": {
+          "size": 14038008,
+          "sha256": "960a7073d99943a89d759a05770b1a38b13f5cd46f0da6c39000954ad65c2bbb"
+        },
+        "book-17.db.xz": {
+          "size": 10027524,
+          "sha256": "d634ce6b83d9b812b6999399bbe5fca1779e3081098b511e158342a018a5ecaa"
+        },
+        "book-18.db.xz": {
+          "size": 8705060,
+          "sha256": "6e60d77d21e02e16eee8af2c0f9d07829945ade3ff21f76f118bad6a69915b9a"
+        },
+        "book-22.db.xz": {
+          "size": 1426548,
+          "sha256": "d4e7aaba26f6e584c7d0d971b76883e1a7d9b602621ee81c7f20ef77783465be"
+        },
+        "book-24.db.xz": {
+          "size": 4151236,
+          "sha256": "ef88b7ab3b4462719408fcbf7c4185aa69dbdbf1bc6f088739e0ec9cdca083c0"
+        },
+        "book-23.db.xz": {
+          "size": 4268548,
+          "sha256": "85abc88c6248294c96a0224878a63afc2a702150a881c6768b67c6127602c3f7"
+        },
+        "book-26.db.xz": {
+          "size": 4650756,
+          "sha256": "ee4f497e80104b61e287a7878ec18db7800bbf021274659b9f38c89c62c6c7d2"
+        },
+        "book-21.db.xz": {
+          "size": 11703756,
+          "sha256": "b916539c4fbe7289c2fd4aa85498d678f13b55491fd5854c028339b9b438bbbb"
+        },
+        "book-25.db.xz": {
+          "size": 10757492,
+          "sha256": "e3572484571c7a8433961cabbf8aee20a65a2c822a9f7b6ec896cb2b304cd202"
+        },
+        "book-3.db.xz": {
+          "size": 3858880,
+          "sha256": "9bd8a2f1ff2cae8cb6060192aae36d3728d0a2a16531fdc4efc40ccbca01efd9"
+        },
+        "book-4.db.xz": {
+          "size": 3140372,
+          "sha256": "4557ffe2cff20e95727010e00e8f156d67f6a5f81401bc57a1098ba653bb0c84"
+        },
+        "book-5.db.xz": {
+          "size": 2311820,
+          "sha256": "1af6720bf1ed1cf47e44011152b70284dc6ad1f5ba320d456aaa0b0e5ff120f4"
+        },
+        "book-7.db.xz": {
+          "size": 2293516,
+          "sha256": "fed22a841611983853c84238ad00eec3fd3505efafd1d3b4d567dea646f6c4bf"
+        },
+        "book-8.db.xz": {
+          "size": 1788104,
+          "sha256": "8b59ac802e7c077511fb88157389fe016fc74957675e4ea15e63132ae8e23db5"
+        },
+        "book-9.db.xz": {
+          "size": 1567620,
+          "sha256": "ea709b538613e53bc2c0dcd5acaeea4b0c8c2ec94c8cf9824ac9e60d15ae095e"
+        },
+        "book-27.db.xz": {
+          "size": 10982244,
+          "sha256": "6f4efb35d97d55571efd42d7affcd64dde0d4154f707fa1cf6a687faf49dacea"
+        },
+        "book-6.db.xz": {
+          "size": 4639136,
+          "sha256": "71a522e543f5bfd2a25636769234539c31dfae2e1ab187cda52b9f89dc1babe6"
+        },
+        "catalog.db.xz": {
+          "size": 3663096,
+          "sha256": "72916c9d6649ed0406810ffe5dbd595c20face12b375d826562ce88250b3618c"
+        }
+      }
     }
   ],
-  "note": "build_id 与 Release tag 一致；资产由 CI 从上游语料重建，sha256 以本清单为准。"
+  "note": "两个镜像各自独立构建：github 用 CI 资产（顶层 assets），gitee 用本地构建资产（mirrors[gitee].assets 覆盖）；bootstrap 按源校验对应 sha256。"
 }

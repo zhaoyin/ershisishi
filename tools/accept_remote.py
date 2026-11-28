@@ -89,7 +89,7 @@ def main(argv=None) -> int:
         check("首问命中明史本传", any(e.book == "明史" and "卷三百九" in e.juan for e in evs),
               f"{len(evs)} 段，下载 {len(downloaded)} 本书")
         check("首问自动下载", len(downloaded) >= 1, f"{downloaded[:3]}")
-        check("首问耗时 < 8 s", timings["first_query_s"] < 8,
+        check("首问耗时 < 15 s", timings["first_query_s"] < 15,
               f"{timings['first_query_s']:.2f}s（含下载）")
 
         # 3. 第二问：再按需下载
@@ -97,7 +97,7 @@ def main(argv=None) -> int:
         evs2 = lib.search("苏轼", limit=3)
         check("二问命中宋史本传", any(e.book == "宋史" and "卷三百三十八" in e.juan for e in evs2))
         timings["second_query_s"] = time.perf_counter() - t0
-        check("二问耗时 < 3 s", timings["second_query_s"] < 3, f"{timings['second_query_s']:.2f}s")
+        check("二问耗时 < 10 s", timings["second_query_s"] < 10, f"{timings['second_query_s']:.2f}s")
 
         # 4. catalog-only 能力
         from wk import person

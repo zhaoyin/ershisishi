@@ -167,3 +167,14 @@ CI 会：拉上游语料（`tools/fetch_corpus.py`）→ 构建单库 → enrich
   catalog 3.7 MB sha256 通过、首问自动下载 2 本书并命中《明史·卷三百九》、二问命中《宋史·卷三百三十八》、
   locate/引文正负样本/抽签确定性全部 PASS；**GitHub 国内下载速度 100–400 KB/s，首问 1–3 分钟**，详见 `docs/performance-cn.md`。
 - 包内 `sources.json` 已与 CI 产出的真实清单对齐（`dist/workbuddy-ershisishi-1.2.0.zip` 重新打包，`--strict` 通过）。
+
+
+## Gitee 镜像与双源清单（2026-11-28 完成）
+
+- Gitee 仓库：https://gitee.com/uorder/ershisishi（公开）
+- Gitee Release：v1.2.0，28 个 xz + sources.json（本地构建版本）
+- GitHub Release：v1.2.0，28 个 xz + sources.json（CI 构建版本）
+- 包内 `sources.json` 用**分源校验**：顶层 assets 对应 GitHub（CI 资产），`mirrors[gitee].assets` 对应 Gitee（本地资产）；
+  `bootstrap.py` / `wk/library.py` 按源取对应的 size/sha256 校验，两套资产不会互相误判。
+- 实测（Gitee）：首次 bootstrap 6.3 s 自动选 Gitee；首问 5.7 s、二问 6.2 s；`accept_remote` 10/10 PASS。
+- 包：`dist/workbuddy-ershisishi-1.2.0.zip`，152,823 B，sha256 `d77bf9e2…`，`--strict` 通过。

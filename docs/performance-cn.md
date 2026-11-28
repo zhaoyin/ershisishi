@@ -36,3 +36,16 @@
 - 方式 A（推荐）：提供 COS/OSS 的 bucket + 临时密钥（或本机 `coscmd` 配置），我把 28 个资产上传并做公网 sha256 校验。
 - 方式 B：提供 Gitee 仓库 + 私人令牌（写 `~/.config/ershisishi/gitee.token`，chmod 600），我执行 `publish.py --execute --gitee` 并验证。
 - 方式 C：授权我把 `assets/` 提交进仓库（+124 MB）并启用 jsDelivr 镜像，我再跑一次真实验收对比速度。
+
+
+## Gitee 镜像实测（2026-11-28 23:5x，已修复镜像可见性）
+
+| 操作 | 数据量 | 耗时 | 说明 |
+|---|---|---|---|
+| Gitee catalog 直下 | 3.7 MB | 2.3 s | 1.6 MB/s（对比 GitHub 103 KB/s） |
+| 包内 bootstrap 竞速 | — | 6.3 s | 自动选 gitee（探测 792 KB/s），catalog 装好 |
+| 首问「李自成」（早停后只下 1 本） | 35.5 MB | 5.7 s | 命中《明史·卷三百九》 |
+| 二问「苏轼」 | 15.4 MB | 6.2 s | 命中《宋史·卷三百三十八》 |
+| 包内 bootstrap 后首查「苏轼」 | 15.4 MB | 9.4 s | gitee 源，含下载与建连接 |
+
+结论：Gitee 作为国内主源可用，首问 6–10 秒；后续同书查询毫秒级。
