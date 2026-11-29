@@ -5,7 +5,7 @@ display_name_en: "Twenty-Four Histories & Zizhi Tongjian"
 description: "中国史书全文检索库（二十四史＋新元史＋清史稿＋资治通鉴，27 部 4408 卷）。搜索词：史书、历史、中国历史、古代史、正史、二十四史、二十六史、资治通鉴、史记、汉书、明史、清史稿、原文、文言文、历史人物、历史故事、猜皇帝、史实核查。查原文、定位卷次、核验引文；查不到就说查不到，不凭记忆编造。"
 description_zh: "中国史书与历史检索库：二十四史、新元史、清史稿与《资治通鉴》文白对照全文，27 部 4408 卷。适合查中国历史、古代史、正史原文：人物字号、生卒籍贯、仕历事迹、事件始末、典章制度、原文出处、卷目定位、年表表卷、同名异代；也能讲历史故事、猜皇帝、核验史实。只给库里有出处的答案，查不到就说查不到。"
 description_en: "Full-text search library of Chinese history and official historiography — the Twenty-Four Histories, New Yuan History, Draft History of Qing and Zizhi Tongjian, 27 works in 4,408 juan. Use it for Chinese history and classical Chinese sources — courtesy names, biographies, events, institutions, chapter locations, chronological tables, quotation verification; also tells history stories and identifies emperors. Answers only from cited passages; says the record is absent when it is absent."
-version: "1.2.1"
+version: "1.2.2"
 author: "ershisishi maintainers"
 examples_zh:
   - "《明史》里胡惟庸案是怎么记载的"
@@ -98,6 +98,7 @@ python3 scripts/wenku.py verify 回答.txt
 - **《资治通鉴》只载前 403–959**，不含赵宋、辽、金、元、明、清；其「宋纪」是刘宋（卷 119–134）。问赵宋却引通鉴内容即错答。
 - **表卷三级**：有表体（可引条目）、仅文字（只有卷题或极短文字）、占位（原文即「（表略）」）。命中占位卷必须答「无表体」，不得拿别卷内容充数。
 - **OCR 非原文**：表卷另有 OCR 机读辅助稿，可检索、可指路，但有识别误差，**不得当作点校本原文引用**。
+- **已知语料缺陷（命中时要说明）**：《三国志》卷四正文＝卷五（三少帝纪原文缺失，改引《通鉴》魏纪或《晋书》卷二）；《清史稿》卷五百二十七源文件卷题误作「卷百二十七」（内容为属国二，引用按卷五百二十七订正）；《元史》卷八十八前段正文与卷九十重复（源库错置）；《资治通鉴》201–219 共 19 卷为 0 字节空卷。
 - **同名异代先定政权**：宋＝刘宋（《宋书》）或赵宋（《宋史》），汉、唐、周、魏、齐、梁、晋同理；首次出现加限定语。
 
 ## 查不到就说查不到
