@@ -17,7 +17,7 @@
 """
 from pathlib import Path as _Path
 
-__version__ = "1.2.1"
+__version__ = "1.2.2"
 SKILL_NAME = "ershisishi"
 DISPLAY_NAME = "二十四史与资治通鉴"
 
