@@ -42,11 +42,13 @@ python3 tools/release.py --print-upload          # 打印 gh / gitee / coscmd �
 ## CI（GitHub Actions）
 
 模板：`platform/release/github-workflows-release.yml`，复制到仓库 `.github/workflows/release.yml`。
-推 `v*` 标签即触发：构建单库 → enrich → doctor/audit → 分库 → xz → 校验 sha256 → 发 GitHub Release。
+推 `v*` 标签即触发：拉语料 → 构建单库 → enrich → doctor/audit → 分库 → xz → 校验 sha256 →
+把 `dist/release/sources.json` 拷进 `platform/workbuddy/` 并构建包 → `tools/release_check.py`
+核对「资产 ↔ 发布清单 ↔ 包内清单 ↔ zip」四件套。
+**CI 只验证，不写 Release**：发布由维护者把同一套 `assets/`、`sources.json`、zip 同时上传到
+GitHub 与 Gitee，并在两端下载核对 sha256。这样两端字节完全一致，`bootstrap` 不会因源不同而
+校验失败；CI 也不再可能用另一套构建覆盖人工上传的资产。CI 安装 `zhconv==1.4.3`，与本地构建口径一致。
 若仓库只放技能目录，改 `env.SKILL_DIR` 为实际路径。
-
-Gitee / COS 同步建议放 CI 后置步骤（`gitee release create`、`coscmd upload -r`），或用
-`rclone` 把 `assets/` 同步到 COS 桶；凭证走仓库 Secrets，不进技能包。
 
 ## 国内访问策略
 

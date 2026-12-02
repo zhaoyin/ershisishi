@@ -1,11 +1,16 @@
 name: release-ershisishi
 
 # 复制到 GitHub 仓库的 .github/workflows/release.yml
-# 触发：推送 v* 标签。构建单库 → 分库 → xz → 发布 Release（海外主源）。
+# 触发：推送 v* 标签。只构建 + 校验，不发布——发布由维护者把同一套
+# assets/sources.json/zip 同时上传到 GitHub 与 Gitee，并用 release_check 核对。
+# CI 不再写 Release，避免 CI 产物覆盖人工上传的字节。
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 env:
   SKILL_DIR: .            # 若技能位于仓库子目录，改成实际路径，如 .dsh/skills/ershisishi
@@ -24,10 +29,19 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: 校验语料
+      - name: 安装构建期可选依赖（与本地构建一致）
+        run: python3 -m pip install --quiet "zhconv==1.4.3"
+
+      - name: 拉取上游语料
+        working-directory: ${{ env.SKILL_DIR }}
+        run: |
+          python3 tools/fetch_corpus.py --force
+
+      - name: 校验语料与运行环境
         working-directory: ${{ env.SKILL_DIR }}
         run: |
           test -d corpus || { echo "缺少 corpus/（27 部语料）"; exit 1; }
+          test "$(find corpus -name '*.md' | wc -l)" = "4408" || { echo "语料文件数不对"; exit 1; }
           python3 -c "import sqlite3;assert sqlite3.sqlite_version_info>=(3,40), sqlite3.sqlite_version"
 
       - name: 构建单库 + 结构化索引
@@ -41,9 +55,9 @@ jobs:
       - name: 分库 + 压缩资产 + 清单
         working-directory: ${{ env.SKILL_DIR }}
         run: |
-          BUILD_ID="${GITHUB_REF_NAME#v}"
           python3 tools/release.py --db data/wenku.db --out dist/release \
-            --build-id "$BUILD_ID" --jobs 4
+            --build-id "$GITHUB_REF_NAME" --jobs 4 \
+            --owner "${{ github.repository_owner }}" --repo "${{ github.event.repository.name }}"
 
       - name: 校验资产（sha256 与清单一致）
         working-directory: ${{ env.SKILL_DIR }}
@@ -61,15 +75,12 @@ jobs:
           print("assets ok:", len(doc["assets"]))
           PY
 
-      - name: 发布 GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: 二十四史与资治通鉴 ${{ github.ref_name }}
-          body_path: ${{ env.SKILL_DIR }}/dist/release/release-notes.md
-          files: |
-            ${{ env.SKILL_DIR }}/dist/release/assets/*.xz
-            ${{ env.SKILL_DIR }}/dist/release/sources.json
+      - name: 构建 WorkBuddy 包并检查清单配套（不发布）
+        working-directory: ${{ env.SKILL_DIR }}
+        run: |
+          cp dist/release/sources.json platform/workbuddy/sources.json
+          python3 tools/build_workbuddy_pkg.py --strict
+          python3 tools/release_check.py
 
       - name: 上传构建产物（含单库诊断信息）
         uses: actions/upload-artifact@v4
@@ -79,4 +90,5 @@ jobs:
             ${{ env.SKILL_DIR }}/dist/release/sources.json
             ${{ env.SKILL_DIR }}/dist/release/manifest.json
             ${{ env.SKILL_DIR }}/dist/release/release-notes.md
+            ${{ env.SKILL_DIR }}/dist/workbuddy-ershisishi-*.zip
           retention-days: 14
