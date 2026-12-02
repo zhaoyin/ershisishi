@@ -16,6 +16,7 @@ from . import classify, db
 
 CATALOG_TABLES = [
     "meta", "book", "volume", "person", "person_mention", "person_alias", "emperor",
+    "person_fact",
     "case_rec", "case_citation", "story_window", "juan_title", "table_volume",
     "ocr_volume", "dynasty_rule", "event_alias", "corpus_defect", "ocr_passage",
     # reference_doc（21 MB 的索引全文）不进分库：分库以正文检索为主，索引文档保留在单库版
@@ -47,6 +48,23 @@ class SplitReport:
     seconds: float = 0.0
 
 
+def settle_source(path: Path) -> None:
+    """源库若是 WAL，先 checkpoint 并收回 DELETE。
+
+    为什么必须做：分库时要 `ATTACH` 源库再逐表/逐书复制；源库处于 WAL 时，
+    书库连接切 `journal_mode=DELETE` 会抛 `database is locked`（实测可复现），
+    整个 split 半途而废。单库交付形态本来也要求没有 -wal/-shm，这里顺手收口。
+    """
+    conn = sqlite3.connect(str(path), timeout=10)
+    try:
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        if str(mode).lower() == "wal":
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            conn.execute("PRAGMA journal_mode=DELETE")
+    finally:
+        conn.close()
+
+
 def _copy_table(conn: sqlite3.Connection, src: str, table: str) -> int:
     cols = [r[1] for r in conn.execute(f"PRAGMA {src}.table_info({table})")]
     if not cols:
@@ -61,6 +79,7 @@ def build(src_db: Path, out_dir: Path, verbose: bool = False) -> SplitReport:
     import time
 
     t0 = time.time()
+    settle_source(src_db)
     out_dir.mkdir(parents=True, exist_ok=True)
     for p in out_dir.glob("*.db"):
         p.unlink()
@@ -82,6 +101,7 @@ def build(src_db: Path, out_dir: Path, verbose: bool = False) -> SplitReport:
         CREATE INDEX IF NOT EXISTS person_name ON person(name);
         CREATE INDEX IF NOT EXISTS alias_text ON person_alias(alias);
         CREATE INDEX IF NOT EXISTS mention_vol ON person_mention(volume_id, is_primary);
+        CREATE INDEX IF NOT EXISTS mention_person ON person_mention(person_id, is_primary);
         CREATE INDEX IF NOT EXISTS case_name ON case_rec(name);
         CREATE INDEX IF NOT EXISTS story_book ON story_window(book_code);
         CREATE INDEX IF NOT EXISTS volume_book ON volume(book_id, juan);

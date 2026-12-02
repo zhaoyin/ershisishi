@@ -10,6 +10,7 @@ import functools
 import json
 import os
 import re
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -130,7 +131,7 @@ def cmd_enrich(args) -> int:
     from wk import entities
 
     counts.update(entities.load(conn, sources))
-    for name in ("indexes", "story", "cases", "tables"):
+    for name in ("facts", "indexes", "story", "cases", "tables"):
         try:
             mod = __import__(f"wk.{name}", fromlist=["load"])
         except ImportError:
@@ -148,9 +149,12 @@ def cmd_enrich(args) -> int:
     conn.commit()
     try:  # 交付形态：单文件，不留 -wal/-shm
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        conn.execute("PRAGMA journal_mode=DELETE")
-    except Exception:
-        pass
+        mode = conn.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
+        if str(mode).lower() != "delete":
+            print(f"  ⚠ 未收回单文件形态（journal_mode={mode}）：打包前先关掉其它连接再重跑 enrich",
+                  file=sys.stderr)
+    except sqlite3.Error as exc:      # 还有别的连接在用这个库：如实提示，不静默
+        print(f"  ⚠ 单文件收口失败：{exc}", file=sys.stderr)
     conn.commit()
     for k, v in counts.items():
         print(f"  {k}: {v}")
@@ -183,20 +187,25 @@ def _fail_data_not_ready(func):
 def cmd_search(args) -> int:
     conn = _conn(args)
     t0 = time.perf_counter()
+    mode = "or" if getattr(args, "any", False) else "and"
+    words = search.split_terms(args.term)
     if _is_split(resolve_db(getattr(args, "db", None))):
         lib = _library(args)
         evs = lib.search(args.term, book=args.book, category=args.category,
-                         kind=args.kind, limit=args.limit, excerpt=args.excerpt)
+                         kind=args.kind, limit=args.limit, excerpt=args.excerpt,
+                         mode=mode)
     else:
         evs = search.search(
             conn, args.term, book=args.book, category=args.category,
-            kind=args.kind, limit=args.limit, excerpt=args.excerpt,
+            kind=args.kind, limit=args.limit, excerpt=args.excerpt, mode=mode,
         )
     ms = (time.perf_counter() - t0) * 1000
     verdict = "判定：有据（证据块可逐字照录）" if evs else "判定：无据"
-    header = f"# 检索「{args.term}」→ {len(evs)} 段｜{ms:.0f} ms"
+    multi = f"｜多词 {'OR' if mode == 'or' else 'AND'}：{' + '.join(words)}" if len(words) > 1 else ""
+    header = f"# 检索「{args.term}」→ {len(evs)} 段｜{ms:.0f} ms{multi}"
     if args.json:
-        print(fmt.to_json(evs, query=args.term, elapsed_ms=round(ms, 1)))
+        print(fmt.to_json(evs, query=args.term, elapsed_ms=round(ms, 1),
+                          terms=words, mode=mode))
     else:
         print(fmt.render(evs, header=header, verdict=verdict))
     return 0
@@ -212,15 +221,41 @@ def _require(module_name: str, hint: str):
 def cmd_locate(args) -> int:
     conn = _conn(args)
     person = _require("person", "先运行 enrich")
-    info = person.locate(conn, args.name)
+    hook = None
+    if _is_split(resolve_db(getattr(args, "db", None))):
+        lib = _library(args)                 # catalog 没有正文：兜底按已下载分卷库统计
+        hook = lib.locate_fallback
+    info = person.locate(conn, args.name, fallback_hook=hook)
     if args.json:
         print(json.dumps(info, ensure_ascii=False, indent=2))
     else:
-        print(person.render(info))
+        print(person.render(info, expand=getattr(args, "facts", False)))
     return 0
 
 
-_NOISE_RE = re.compile(r"(的?生平|是谁|是什么|字什么|号什么|哪一卷|原文|怎么记载|介绍一下|讲讲|查一下|告诉我|请问|历史|资料|故事)")
+_Q_PHRASES = ("是怎么回事", "怎么回事", "是怎样的", "是什么样", "是什么", "什么人",
+              "为什么", "为何", "怎么样", "怎么办", "如何", "哪些", "哪个",
+              "是哪里", "在哪里", "哪里",
+              "简介", "生平", "介绍一下", "介绍", "讲一讲", "讲讲", "说说",
+              "请问", "帮我", "查一下", "告诉我")
+_PARTICLES = "吗呢吧啊呀嘛哦了的"
+_Q_SPLIT = re.compile(r"[的\s，,、;；：:？?！!。]+")
+
+
+def question_terms(q: str) -> list[str]:
+    """问句归一：去掉疑问词/语气词，按「的」等切分，取长度≥2 的片段（保持原序）。"""
+    s = (q or "").strip()
+    for p in _Q_PHRASES:
+        s = s.replace(p, " ")
+    s = s.strip(_PARTICLES + " 　")
+    parts = []
+    for p in _Q_SPLIT.split(s):
+        p = p.strip(_PARTICLES + " 　")
+        while len(p) > 2 and p[-1] in "是在有":   # 「李自成的米脂是」→「米脂」
+            p = p[:-1]
+        if len(p) >= 2:
+            parts.append(p)
+    return parts
 
 
 def _person_in_question(conn, q: str) -> str | None:
@@ -235,27 +270,37 @@ def _person_in_question(conn, q: str) -> str | None:
 
 @_fail_data_not_ready
 def cmd_ask(args) -> int:
-    """自然语言入口：先认人（字号/本传），再回落到全文证据块。"""
+    """自然语言入口：先认人（字号/本传）；认不到人再按问句归一做多词 AND，仍无据才最词重试。"""
     conn = _conn(args)
     q = args.question.strip()
+    split = _is_split(resolve_db(getattr(args, "db", None)))
+
+    def run(term: str) -> list:
+        if split:
+            return _library(args).search(term, limit=args.limit)
+        return search.search(conn, term, limit=args.limit)
+
     hit = _person_in_question(conn, q)
     if hit:
         person = _require("person", "先运行 enrich")
         print(person.render(person.locate(conn, hit)))
         print()
-        if _is_split(resolve_db(getattr(args, "db", None))):
-            evs = _library(args).search(hit, limit=args.limit)
-        else:
-            evs = search.search(conn, hit, limit=args.limit)
+        evs = run(hit)
         print(fmt.render(evs, header=f"# 全文证据「{hit}」→ {len(evs)} 段",
                          verdict="判定：有据" if evs else "判定：无据"))
         print(f"\n下一步：{cli_hint('search', hit)}")
         return 0
-    term = _NOISE_RE.sub(" ", q).strip(" 的了")
-    term = max(term.split(), key=len) if term else q
-    evs = _library(args).search(term, limit=args.limit) if _is_split(
-        resolve_db(getattr(args, "db", None))) else search.search(conn, term, limit=args.limit)
-    print(fmt.render(evs, header=f"# 问题「{q}」→ 检索词「{term}」→ {len(evs)} 段",
+
+    frags = question_terms(q)
+    term = " ".join(frags) if frags else q
+    evs = run(term)
+    tried = term
+    if not evs and len(frags) > 1:      # 只重试 1 次：退回最长片段单词检索
+        term = max(frags, key=len)
+        tried = f"{tried} → {term}"
+        evs = run(term)
+    header = f"# 问题「{q}」→ 检索词「{tried}」→ {len(evs)} 段"
+    print(fmt.render(evs, header=header,
                      verdict="判定：有据" if evs else "判定：无据（本库未载，禁止凭记忆作答）"))
     return 0
 
@@ -264,6 +309,10 @@ def cmd_case(args) -> int:
     conn = _conn(args)
     cases = _require("cases", "先运行 enrich")
     rows = cases.find(conn, args.name)
+    if args.json:
+        print(json.dumps({"query": args.name, "found": bool(rows), "cases": rows},
+                         ensure_ascii=False, indent=2))
+        return 0
     if not rows:
         print(f"判定：无据（本库未载「{args.name}」）")
         return 0
@@ -282,7 +331,11 @@ def cmd_table(args) -> int:
     conn = _conn(args)
     tables = _require("tables", "先运行 enrich")
     info = tables.status(conn, args.book, args.juan)
-    print(tables.render(info))
+    if args.json:
+        payload = {"book": args.book, "juan": args.juan, **info}
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(tables.render(info))
     return 0
 
 
@@ -304,6 +357,10 @@ def cmd_story(args) -> int:
             return 1
         if not story.record_draw(_draw_log_path(), picks):
             print("（台账写入失败：--no-repeat 本次不生效）", file=sys.stderr)
+        if args.json:
+            print(json.dumps({"count": len(picks), "picks": picks},
+                             ensure_ascii=False, indent=2))
+            return 0
         for p in picks:
             print(f"签号 #{p['ticket']}")
             print(f"  《{p.get('book')}·{p.get('juan') or ''}》 {p['path']}:{p['line_start']}-{p['line_end']}｜情节分 {p['score']}")
@@ -332,12 +389,19 @@ def cmd_story(args) -> int:
         except (BookMissing, OSError) as exc:
             sys.exit(f"该窗口的书库未就绪（{exc}）：先运行 bootstrap 下载这本书")
         ps = passages_of(target, row["path"], row["line_start"], row["line_end"], args.context)
+        if not ps:
+            sys.exit(f"该书库已打开但没有取到 {row['path']} 的正文：数据库可能不完整，先运行 bootstrap 重新下载")
+        if args.json:
+            payload = {"ticket": ticket, "book": row["title"], "juan": row["juan"],
+                       "path": row["path"], "line_start": row["line_start"],
+                       "line_end": row["line_end"], "context": args.context,
+                       "passages": ps}
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return 0
         print(f"#{ticket} 《{row['title']}·{row['juan'] or ''}》 "
               f"{row['path']}:{row['line_start']}-{row['line_end']}")
         for item in ps:
             print(f"{item['line_start']:>5} [{item['kind']}] {item['raw']}")
-        if not ps:
-            sys.exit(f"该书库已打开但没有取到 {row['path']} 的正文：数据库可能不完整，先运行 bootstrap 重新下载")
         return 0
     if args.action == "next":
         if not args.path:
@@ -346,6 +410,10 @@ def cmd_story(args) -> int:
             opts = story.next_options(conn, args.path, args.line)
         except ValueError as exc:
             sys.exit(f"续讲失败：{exc}")
+        if args.json:
+            print(json.dumps({"path": args.path, "line": args.line, "options": opts},
+                             ensure_ascii=False, indent=2))
+            return 0
         for o in opts:
             print(f"{o['kind']}：《{o.get('book')}》 {o['path']}:{o['line_start']}-{o['line_end']}")
             print(f"  {o.get('first_sentence') or ''}")
@@ -357,6 +425,13 @@ def cmd_story(args) -> int:
         text = sys.stdin.read() if target == "-" else Path(target).read_text("utf-8")
         checks = story.check_answer(conn, text)
         bad = [c for c in checks if c.get("status") == "FAIL"]
+        if args.json:
+            ok = sum(1 for c in checks if c.get("status") == "OK")
+            warn = sum(1 for c in checks if c.get("status") == "WARN")
+            payload = {"file": target, "checks": checks, "ok": ok, "warn": warn,
+                       "fail": len(bad)}
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return 0 if not bad else 1
         for c in checks:
             print(f"{c.get('status')} {c.get('detail')}")
         return 0 if not bad else 1
@@ -373,6 +448,10 @@ def cmd_verify(args) -> int:
     else:
         checks = verify.verify_text(conn, text)
     ok, warn, fail = verify.summarize(checks)
+    if args.json:
+        payload = {"file": args.file, "checks": checks, "ok": ok, "warn": warn, "fail": fail}
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0 if fail == 0 else 1
     for c in checks:
         loc = f"{c.get('path')}:{c.get('line')}" if c.get("path") else ""
         print(f"{c['status']:4s} {c['category']}：{c.get('quote') or ''} {c.get('detail') or ''} {loc}")
@@ -442,11 +521,24 @@ def cmd_doctor(args) -> int:
         enriched = "未建（运行 enrich）"
     if enriched != "已建":
         warn.append("结构化索引未建：run enrich")
+    meta = {r["key"]: r["value"] for r in conn.execute("SELECT key,value FROM meta")}
+    if "mentions.total" not in meta:
+        warn.append("出现索引未做正文重建（缺 meta）：重跑 enrich")
     print(("PASS" if not fails else "FAIL") + " doctor")
     for f in fails:
         print("  -", f)
     for w in warn:
         print("  ⚠", w)
+    if "mentions.total" in meta:
+        print(f"  出现索引：03 {meta.get('mentions.index_rows', '?')} 行"
+              f"｜截断 {meta.get('mentions.truncated', '?')} 条"
+              f"｜入库 {meta.get('mentions.total', '?')} 行"
+              f"（正文重建补 {meta.get('mentions.corpus_pairs', '0')}"
+              f"，两源都有 {meta.get('mentions.both_pairs', '0')}"
+              f"）")
+    if "facts.cards" in meta:
+        print(f"  事实卡：{meta.get('facts.cards')} 张｜锚点 {meta.get('facts.anchors')} 条"
+              f"｜禁述 {meta.get('facts.banned')} 条")
     return 0 if not fails else 1
 
 
@@ -482,11 +574,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--kind", choices=["原文", "译文", "待核"])
     s.add_argument("--limit", type=int, default=8)
     s.add_argument("--excerpt", type=int, default=160)
+    s.add_argument("--any", action="store_true", help="多词 OR（默认 AND：每个词都要在同一段命中）")
     s.add_argument("--json", action="store_true")
 
     for name, func, ht in (("locate", cmd_locate, "人物定位"), ("person", cmd_locate, "人物档案")):
         p = add(name, func, ht)
         p.add_argument("name")
+        p.add_argument("--facts", action="store_true", help="展开事实卡：别名/可称/锚点/禁述")
         p.add_argument("--json", action="store_true")
 
     ask = add("ask", cmd_ask, "自然语言提问：认人 + 证据块")
@@ -495,10 +589,12 @@ def main(argv: list[str] | None = None) -> int:
 
     c = add("case", cmd_case, "案件出处")
     c.add_argument("name")
+    c.add_argument("--json", action="store_true")
 
     t = add("table", cmd_table, "表卷可用性")
     t.add_argument("book")
     t.add_argument("juan")
+    t.add_argument("--json", action="store_true")
 
     st = add("story", cmd_story, "讲史抽签／续讲／校验")
     st.add_argument("action", choices=["draw", "show", "next", "check"])
@@ -513,9 +609,11 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument("--no-repeat", type=int, default=4)
     st.add_argument("--min-score", type=int, default=25)
     st.add_argument("--context", type=int, default=0, help="story show：窗口前后各多读几行")
+    st.add_argument("--json", action="store_true")
 
     v = add("verify", cmd_verify, "引文核验（交付闸）")
     v.add_argument("file")
+    v.add_argument("--json", action="store_true")
 
     a = add("audit", cmd_audit, "零丢失审计（字节级重建）")
     a.add_argument("--corpus", default=str(DEFAULT_CORPUS))

@@ -8,6 +8,10 @@
 - 译文误引：命中的是 `kind='译文'` 段落，答案却按原文引（无「译文」标注）
 - 说话人  ：`某人曰：「…」` 的名字是否出现在引语所在句／同卷邻近段落
 - 人物    ：`某某，字某某` 是否与 person 表一致（未收录只 WARN，提示先 locate）
+- 禁述    ：答案里出现了某人物（其人名或 ≥3 字别名），且命中该人物 `person_fact.banned`
+            的正则 → FAIL。若命中所处句含「诬/冤/所谓/并非/纯属…」等否定或翻案词，
+            降级为 WARN（「岳飞被诬谋反」是正确表述，不能判错）。只在人名确实出现时
+            检查，避免无关条文误报；没有事实卡/没有该表时该维度不产生任何 check。
 
 判定约定（不明显、容易误读的地方）：
 
@@ -24,7 +28,7 @@ import re
 import sqlite3
 from dataclasses import dataclass
 
-from . import classify, search
+from . import classify, facts as facts_mod, search
 
 MIN_QUOTE = 4          # 引文归一后最少字数
 NEAR_WINDOW = 4        # 说话人退化扫描的段距（±4 段）
@@ -83,22 +87,39 @@ def verify_text(conn: sqlite3.Connection, text: str) -> list[dict]:
         return []
     quotes = _quote_spans(text)
     citations = _book_spans(text)
-    if not quotes and not citations:
-        # 契约：无引文无书名就没得核，返回空列表（人物断言也只在有引注的答案里核）
-        return []
 
     checks: list[dict] = []
-    seen: set[str] = set()
-    for c in citations:
-        if c.inner in seen:   # 同一处《书·卷》在答案里重复出现只报一次
-            continue
-        seen.add(c.inner)
-        checks.append(_check_bibliography(conn, c.inner))
-    for span in quotes:
-        checks.extend(_check_quote(conn, text, span, citations))
-    for m in _CURTESY_RE.finditer(text):
-        checks.append(_check_person(conn, m.group(1), m.group(2)))
+    if quotes or citations:
+        # 契约：无引文无书名就没有可核的引注（人物断言也只跟引注一起核）；
+        # 禁述是内容检查，不依赖引注，所以放在这个分支外面。
+        seen: set[str] = set()
+        for c in citations:
+            if c.inner in seen:   # 同一处《书·卷》在答案里重复出现只报一次
+                continue
+            seen.add(c.inner)
+            checks.append(_check_bibliography(conn, c.inner))
+        for span in quotes:
+            checks.extend(_check_quote(conn, text, span, citations))
+        for m in _CURTESY_RE.finditer(text):
+            checks.append(_check_person(conn, m.group(1), m.group(2)))
+    checks.extend(banned_checks(conn, text))
     return checks
+
+
+def banned_checks(conn: sqlite3.Connection, text: str) -> list[dict]:
+    """禁述检查：人物事实卡里 `banned` 正则命中答案即 FAIL（附 reason 与出处行号）。
+
+    `facts.banned_hits` 自带「没有 person_fact 表就返回空」的降级，这里不重复兜底。
+    """
+    out: list[dict] = []
+    for h in facts_mod.banned_hits(conn, text):
+        refuted = bool(h.get("refuted"))
+        detail = f"禁述：{h.get('name') or '—'}｜{h.get('reason') or '命中禁述正则'}"
+        if refuted:
+            detail += f"｜语境含否定/翻案词，降级 WARN：{h.get('context') or ''}"
+        out.append(_check("禁述", "WARN" if refuted else "FAIL",
+                          h.get("quote") or "", detail))
+    return out
 
 
 def summarize(checks: list[dict]) -> tuple[int, int, int]:

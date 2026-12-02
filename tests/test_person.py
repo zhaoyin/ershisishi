@@ -215,6 +215,23 @@ class TestPersonLocate(unittest.TestCase):
         self.assertGreater(COUNTS["aliases"], 0)
         self.assertGreater(COUNTS["emperors"], 200)
 
+    def test_08_mention_origin_and_corpus_skip(self) -> None:
+        """瘦库（只复制 book/volume）没有 passage：正文重建跳过，origin 列照样建好。
+
+        全库回归（岳飞/苏轼/诸葛亮 卷数、origin 分布）在 tests/test_mentions_rebuild.py。
+        """
+        cols = {r[1] for r in CONN.execute("PRAGMA table_info(person_mention)")}
+        self.assertIn("origin", cols)
+        self.assertEqual(COUNTS.get("mentions_corpus"), 0)
+        self.assertEqual(entities.LAST_STATS["mention_corpus_pairs"], 0)
+        self.assertEqual(entities.LAST_STATS["scan_seconds"], 0)
+        self.assertGreater(entities.LAST_STATS["mention_index_pairs"], 100000)
+        # 03 的两条统计已经写进 meta，瘦库也能读到（便于 doctor 报口径）
+        meta = {r["key"]: r["value"] for r in CONN.execute(
+            "SELECT key,value FROM meta WHERE key LIKE 'mentions.%'")}
+        self.assertIn("mentions.index_rows", meta)
+        self.assertIn("mentions.truncated", meta)
+
     def test_07_emperor(self) -> None:
         """帝王：07 本纪索引立了 emperor，personal_name/年号/路径都在。"""
         if not FULL:

@@ -1,22 +1,26 @@
 """人物档案：按姓名定位 person / person_mention / emperor 并渲染成人读文本。
 
-`locate()` 只读索引建出来的四张表（见 `entities.load`），不碰正文；要证原文仍须回
-`search` 读卷。同名异人在这里**不合并**：`persons` 给全部同名条目，
-`primary` 取其中最可能与提问匹配的一条（优先有本传、卷数多、且书与该人物记录一致者），
-`same_name` 把其余条目列为警告。
+`locate()` 读索引与正文重建出来的四张表（见 `entities.load`），并挂上 `person_fact`
+事实卡；要证原文仍须回 `search` 读卷。同名异人在这里**不合并**：`persons` 给全部同名
+条目，`primary` 取其中最可能与提问匹配的一条（优先有本传、卷数多、且书与该人物记录
+一致者），`same_name` 把其余条目列为警告。
+
+02/03 未立目的人物（如李自成）不再只给一句 hint：先用 `search.search` 取正文命中，
+报「未立目，但全文命中 N 段／涉及 M 卷」并给 5 个《书·卷》示例；真的查不到才回落
+到原 hint。任何情况下都不凭记忆补写。
 """
 from __future__ import annotations
 
 import sqlite3
 
-from . import cli_hint
+from . import cli_hint, facts, search
 
-_PERSON_SQL = """SELECT id,name,courtesy,hao,book_code,juan,note,is_extra,
+_PERSON_SQL = """SELECT id,name,courtesy,hao,born,died,book_code,juan,note,is_extra,
                         duplicate_of,source
                    FROM person WHERE name=? ORDER BY id"""
 
-_ALIAS_SQL = """SELECT p.id,p.name,p.courtesy,p.hao,p.book_code,p.juan,p.note,
-                       p.is_extra,p.duplicate_of,p.source
+_ALIAS_SQL = """SELECT p.id,p.name,p.courtesy,p.hao,p.born,p.died,p.book_code,p.juan,
+                       p.note,p.is_extra,p.duplicate_of,p.source
                   FROM person_alias a JOIN person p ON p.id=a.person_id
                  WHERE a.alias=? ORDER BY p.id"""
 
@@ -39,6 +43,29 @@ def _hint(name: str) -> str:
         f"帝王先查 07-帝王本纪索引，无名无传者再判「正史未见记载」，"
         f"严禁编造字号与事迹。"
     )
+
+
+def _fallback(conn: sqlite3.Connection, name: str) -> dict | None:
+    """未立目兜底：正文里到底有没有这个人/这个词。
+
+    例子用 `search.search`（排序口径与 `search` 命令一致），段数/卷数单独统计——
+    limit=5 只能取到 5 段，拿它当「全文命中 N 段」会低报。
+    """
+    try:
+        hits = search.search(conn, name, limit=5)
+    except sqlite3.OperationalError:      # 瘦库没有 passage 表
+        return None
+    if not hits:
+        return None
+    row = conn.execute(
+        "SELECT COUNT(*), COUNT(DISTINCT volume_id) FROM passage WHERE instr(raw, ?) > 0",
+        (name,)).fetchone()
+    return {
+        "segments": int(row[0]),
+        "volumes": int(row[1]),
+        "examples": [{"book": h.book, "juan": h.juan, "path": h.path,
+                      "line": h.line_start, "kind": h.kind} for h in hits],
+    }
 
 
 def _rows(conn: sqlite3.Connection, sql: str, arg: object) -> list[sqlite3.Row]:
@@ -65,8 +92,12 @@ def _rank(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[sqlite3.Row
                                        -stat.get(r["id"], (0, 0))[1], r["id"]))
 
 
-def locate(conn: sqlite3.Connection, name: str) -> dict:
-    """按姓名（或异文别名）返回人物档案；查不到不抛异常，只在 hint 里指路全文检索。"""
+def locate(conn: sqlite3.Connection, name: str, *, fallback_hook=None) -> dict:
+    """按姓名（或异文别名）返回人物档案；查不到不抛异常，只在 hint 里指路全文检索。
+
+    `fallback_hook(name)` 供分库版注入（catalog 没有 passage，只能按已下载的分卷库统计）；
+    不传时用本库的 `_fallback`。
+    """
     key = (name or "").strip()
     rows = _rows(conn, _PERSON_SQL, key) or _rows(conn, _ALIAS_SQL, key)
     rows = _rank(conn, rows)
@@ -75,16 +106,21 @@ def locate(conn: sqlite3.Connection, name: str) -> dict:
         "name": key, "exists": bool(rows),
         "courtesy": None, "hao": None,
         "persons": [], "primary": None, "mentions": [], "same_name": [],
-        "emperor": None, "hint": "",
+        "emperor": None, "hint": "", "fact": None, "fallback": None,
     }
     if not rows:
+        info["fact"] = facts.get(conn, key)     # 事实卡独立于 person 表：14 张卡里 4 张没立目
+        info["fallback"] = (fallback_hook(key) if fallback_hook is not None
+                            else _fallback(conn, key))
         info["hint"] = _hint(key)
         return info
 
     best = rows[0]
     info["courtesy"] = best["courtesy"]
     info["hao"] = best["hao"]
+    info["fact"] = facts.get(conn, best["name"])
     info["persons"] = [{"id": r["id"], "name": r["name"], "courtesy": r["courtesy"],
+                        "born": r["born"], "died": r["died"],
                         "book_code": r["book_code"], "juan": r["juan"],
                         "note": r["note"]} for r in rows]
 
@@ -116,11 +152,74 @@ def locate(conn: sqlite3.Connection, name: str) -> dict:
     return info
 
 
-def render(info: dict) -> str:
-    """人读文本：一行概要 + 字号 + 本传 + 出现卷（最多 10）+ 同名异人警告。"""
+def _trim(text: str, width: int = 70) -> str:
+    """摘要行：去 markdown 强调符，超长截断。"""
+    t = (text or "").replace("**", "").strip()
+    return t if len(t) <= width else t[:width] + "…"
+
+
+def _summary(text: str, width: int = 70) -> str:
+    """identity 摘要：去强调符，行尾 `｜365·5` 的定位改写成〔365·5〕保留。"""
+    head, sep, ref = (text or "").replace("**", "").strip().partition("｜")
+    head = head.strip()
+    if len(head) > width:
+        head = head[:width] + "…"
+    ref = ref.strip()
+    return f"{head}〔{ref}〕" if sep and ref else head
+
+
+def _fact_lines(fact: dict, expand: bool) -> list[str]:
+    """事实卡段落：默认只给生卒 + 身份摘要，`expand` 再展开别名/可称/锚点/禁述。"""
+    out = ["事实"]
+    life = facts.lifespan(fact)
+    line = f"  生卒 {life}" if life else "  生卒 —"
+    summary = _summary(fact.get("identity") or "")
+    if summary:
+        line += f"｜{summary}"
+    out.append(line)
+    if not expand:
+        return out
+    if fact.get("aliases"):
+        out.append("  别名 " + "、".join(fact["aliases"]))
+    if fact.get("titles"):
+        out.append("  可称 " + "、".join(fact["titles"]))
+    anchors = fact.get("anchors") or []
+    if anchors:
+        out.append(f"  锚点（{len(anchors)}）")
+        for a in anchors:
+            out.append(f"    {a.get('ref') or '—'} {_trim(a.get('text') or '', 90)}")
+    banned = fact.get("banned") or []
+    if banned:
+        out.append(f"  禁述（{len(banned)} 条，命中即 FAIL）")
+        for b in banned:
+            out.append(f"    · {b.get('re') or ''} → {_trim(b.get('reason') or '', 80)}")
+    return out
+
+
+def render(info: dict, expand: bool = False) -> str:
+    """人读文本：概要 + 字号 + 事实卡 + 本传 + 出现卷（最多 10）+ 同名异人警告。
+
+    `expand=True`（`person NAME --facts`）展开别名/可称官职/锚点/禁述。
+    """
     name = info.get("name") or ""
     if not info.get("exists"):
-        return f"{name}｜未立目\n{info.get('hint', '')}".rstrip()
+        fact = info.get("fact") or {}
+        fb = info.get("fallback")
+        if fb:
+            out = [f"{name}｜未立目，但全文命中 {fb['segments']} 段／涉及 {fb['volumes']} 卷"]
+        else:
+            out = [f"{name}｜未立目"]
+        if fact:
+            out.extend(_fact_lines(fact, expand))
+        if fb:
+            out.append(f"正文命中示例（前 {len(fb['examples'])} 段）：")
+            for e in fb["examples"]:
+                out.append(f"  《{e['book']}·{e['juan'] or ''}》 {e['path']}:{e['line']} [{e['kind']}]")
+            if fb.get("missing"):
+                lost = "、".join(fb["missing"][:5]) + ("…" if len(fb["missing"]) > 5 else "")
+                out.append(f"⚠ 只检索了已下载的分卷库：缺 {lost}，相关命中未计入")
+        out.append(info.get("hint", ""))
+        return "\n".join(out).rstrip()
 
     courtesy = info.get("courtesy")
     hao = info.get("hao")
@@ -131,6 +230,7 @@ def render(info: dict) -> str:
 
     primary = info.get("primary") or {}
     mentions = info.get("mentions") or []
+    fact = info.get("fact") or {}
     head_bits = [name, zihao]
     if primary:
         head_bits.append(f"本传 {primary.get('book') or ''}·{primary.get('juan') or ''}")
@@ -147,6 +247,11 @@ def render(info: dict) -> str:
         head_bits.append("帝王 " + "/".join(bits))
 
     out = ["｜".join(head_bits), "", "字号", f"  {zihao}"]
+    if fact:
+        out.extend(_fact_lines(fact, expand))
+    elif expand:
+        out.append("事实")
+        out.append(f"  无事实卡（sources/facts/{name}.md 不存在）")
 
     out.append("本传")
     if primary:

@@ -5,7 +5,7 @@ display_name_en: "Twenty-Four Histories & Zizhi Tongjian"
 description: "中国史书全文检索库（二十四史＋新元史＋清史稿＋资治通鉴，27 部 4408 卷）。搜索词：史书、历史、中国历史、古代史、正史、二十四史、二十六史、资治通鉴、史记、汉书、明史、清史稿、原文、文言文、历史人物、历史故事、猜皇帝、史实核查。查原文、定位卷次、核验引文；查不到就说查不到，不凭记忆编造。"
 description_zh: "中国史书与历史检索库：二十四史、新元史、清史稿与《资治通鉴》文白对照全文，27 部 4408 卷。适合查中国历史、古代史、正史原文：人物字号、生卒籍贯、仕历事迹、事件始末、典章制度、原文出处、卷目定位、年表表卷、同名异代；也能讲历史故事、猜皇帝、核验史实。只给库里有出处的答案，查不到就说查不到。"
 description_en: "Full-text search library of Chinese history and official historiography — the Twenty-Four Histories, New Yuan History, Draft History of Qing and Zizhi Tongjian, 27 works in 4,408 juan. Use it for Chinese history and classical Chinese sources — courtesy names, biographies, events, institutions, chapter locations, chronological tables, quotation verification; also tells history stories and identifies emperors. Answers only from cited passages; says the record is absent when it is absent."
-version: "1.2.2"
+version: "1.3.0"
 author: "ershisishi maintainers"
 examples_zh:
   - "《明史》里胡惟庸案是怎么记载的"
@@ -49,32 +49,38 @@ python3 scripts/bootstrap.py                 # 首用：只下 catalog（约 3.7
 ### 1. search：检索原文
 
 ```bash
-python3 scripts/wenku.py ask "李自成的生平"      # 自然语言：先认人，再出证据块
+python3 scripts/wenku.py ask "安史之乱是怎么回事"  # 自然语言：先认人，认不到人做问句归一
 python3 scripts/wenku.py search "胡惟庸"
-python3 scripts/wenku.py search 元嘉 --book 宋书 --kind 原文   # 一次一个检索词（精确子串，无 AND）
+python3 scripts/wenku.py search "李自成 米脂"                  # 多词默认 AND：同一段里每个词都要命中
+python3 scripts/wenku.py search "岳飞 郾城" --any              # 多词 OR
+python3 scripts/wenku.py search 元嘉 --book 宋书 --kind 原文
+python3 scripts/wenku.py search 苏轼 --json                    # 机读（附 terms / mode）
 ```
 
-命中结果逐条给出证据块，格式固定为 `[E1] 《书名·卷次·篇名》 相对路径:起-止 [原文]`，下一行缩进照录原文。引用时只用块里的原文，不改写、不转述、不补全；`--excerpt 600` 可一次取更长的同段正文，`--book <书>` 只查指定那一本（缺库会按需下载）。
+命中结果逐条给出证据块，格式固定为 `[E1] 《书名·卷次·篇名》 相对路径:起-止 [原文]`，下一行缩进照录原文。引用时只用块里的原文，不改写、不转述、不补全；`--excerpt 600` 可一次取更长的同段正文，`--book <书>` 只查指定那一本（缺库会按需下载）。多词按空白／逗号／顿号／分号切分，段级逐词精确校验，假阳性为零；`ask` 认不到人时会把「怎么回事／是什么／生平／介绍一下」这类问句词去掉再按多词检索，仍无结果才退回最长片段重试一次。
 
 ### 2. locate：定位卷次与人物
 
 ```bash
 python3 scripts/wenku.py locate "苏轼"
+python3 scripts/wenku.py locate "李自成"        # 未立目：给正文命中段/卷与前 5 个《书·卷》
+python3 scripts/wenku.py person 岳飞 --facts    # 展开事实卡：生卒/别名/可称官职/锚点/禁述
 ```
 
-给出人物字号、本传所在卷次与出现卷目。卷号必须来自命令输出，不许自己编。未立目的人（无字、无专传）会提示改用 `search`——**这不等于查无此人**。
+给出人物字号、生卒（有事实卡时）、本传所在卷次与出现卷目。**出现卷是正文重建口径**（岳飞 68 卷、苏轼 109 卷、诸葛亮 206 卷），不是被截断的索引残值；卷号必须来自命令输出，不许自己编。未立目的人（无字、无专传）会先报「未立目，但全文命中 N 段／涉及 M 卷」并给 5 个《书·卷》示例，真的查不到才提示改用 `search`——**这都不等于查无此人**。
 
 ### 3. verify：核验引文
 
 ```bash
 python3 scripts/wenku.py verify 回答.txt
+python3 scripts/wenku.py verify 回答.txt --json   # checks 数组 + ok/warn/fail 计数
 ```
 
-把答复里所有 `《书名·卷次》` 与文言引文送回库里逐条比对。查无此文、书名错配（《宋书》与《宋史》这类）、把译文当原文引、说话人对不上，都会判 FAIL；FAIL 必须改，改完再跑，返工至多 3 轮。
+把答复里所有 `《书名·卷次》` 与文言引文送回库里逐条比对。查无此文、书名错配（《宋书》与《宋史》这类）、把译文当原文引、说话人对不上、触犯人物事实卡的「禁述」条目（如把「尽忠报国」写成「精忠报国」），都会判 FAIL；FAIL 必须改，改完再跑，返工至多 3 轮。
 
 ### 4. 其他子命令
 
-`case <案名>` 案件出处（结构化拆条）；`table <书> <卷>` 表卷可用性（有表体／仅文字／占位）；`story` 讲史抽签与取正文（见下节）。参数以 `python3 scripts/wenku.py <命令> --help` 为准；`audit`／`stat`／`doctor` 是开发者本地的单库版体检命令，发布包里用不到。
+`case <案名>` 案件出处（结构化拆条）；`table <书> <卷>` 表卷可用性（有表体／仅文字／占位）；`story` 讲史抽签与取正文（见下节）。`case`／`table`／`verify`／`story`（draw/show/next/check）都支持 `--json`，取签号、路径、行号、核验计数做机读。参数以 `python3 scripts/wenku.py <命令> --help` 为准；`audit`／`stat`／`doctor`／`eval` 是开发者本地的单库版体检命令，发布包里用不到。
 
 ## 讲史
 

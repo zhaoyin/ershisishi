@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS person_mention(
   volume_id  INTEGER NOT NULL REFERENCES volume(id),
   line       INTEGER,
   is_primary INTEGER NOT NULL DEFAULT 0,
+  origin     TEXT,                   -- index=03 索引／corpus=正文重建／both=两者都有
   PRIMARY KEY(person_id, volume_id)
 );
 CREATE INDEX IF NOT EXISTS mention_vol ON person_mention(volume_id, is_primary);
@@ -122,6 +123,20 @@ CREATE TABLE IF NOT EXISTS person_alias(
   PRIMARY KEY(person_id, alias)
 );
 CREATE INDEX IF NOT EXISTS alias_text ON person_alias(alias);
+
+-- 事实卡（sources/facts/*.md 解析产物）：运行时只读这张表，不依赖 sources/ 目录。
+-- born/died 用整数年，公元前为负数；born=0 表示「正史不载生年」（无下界），不是公元 0 年。
+CREATE TABLE IF NOT EXISTS person_fact(
+  name      TEXT PRIMARY KEY,
+  born      INTEGER,
+  died      INTEGER,
+  identity  TEXT,
+  aliases   TEXT,                    -- JSON 数组
+  titles    TEXT,                    -- JSON 数组（title_ok）
+  anchors   TEXT,                    -- JSON 数组 [{ref, text}]
+  banned    TEXT,                    -- JSON 数组 [{re, reason}]
+  source    TEXT                     -- 事实卡文件名（岳飞.md）
+);
 
 CREATE TABLE IF NOT EXISTS emperor(
   person_id     INTEGER PRIMARY KEY REFERENCES person(id),
@@ -236,6 +251,23 @@ def open_db(path: str | Path, readonly: bool = False) -> sqlite3.Connection:
 
 def create_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(DDL)
+    conn.commit()
+
+
+def ensure_extensions(conn: sqlite3.Connection) -> None:
+    """给 1.2.x 建的老库补新表/新列（新库由 DDL 建好，这里什么都不做）。
+
+    只有 enrich 会写库：老库补不上 `person_mention.origin` 会让 INSERT 直接失败，
+    所以补列放在写库前，而不是靠 build 重建。
+    """
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(person_mention)")}
+    if cols and "origin" not in cols:
+        conn.execute("ALTER TABLE person_mention ADD COLUMN origin TEXT")
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS person_fact(
+             name TEXT PRIMARY KEY, born INTEGER, died INTEGER, identity TEXT,
+             aliases TEXT, titles TEXT, anchors TEXT, banned TEXT, source TEXT)"""
+    )
     conn.commit()
 
 

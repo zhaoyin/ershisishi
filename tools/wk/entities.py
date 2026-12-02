@@ -13,6 +13,11 @@ person_alias / emperor 四张表。
   无法再按人切分，故这些卷统一挂到该名下的每个人物行——这正是索引的原意（谁在哪
   卷出现），查阅时仍须按朝代/字核对。超过约 40 卷的条目被截断成「…另N卷」，被截断
   的卷号在文件里并不存在，只能丢弃（计数见 LAST_STATS['mention_truncated']）。
+  **所以 03 之后还有一步正文重建**：库里若有 passage 表且非空，就用 person 表的
+  2–4 字姓名建 trie、分批扫一遍正文，把 (姓名, 卷) 对补进来，与 03 行合并去重；每行
+  的 `origin` 记 `index`／`corpus`／`both`，便于区分口径。`is_primary` 仍以 03 的 ★
+  为准，并补一条「person.book_code/juan 与该卷一致即为本传」的判定。没有 passage 的
+  瘦库（测试里的临时库）自动跳过这一步，行为与旧版 03 口径一致。
 - **07-帝王本纪索引**：`检索键｜朝代·号｜《书·卷·篇名》｜年号 …｜自称行摘｜路径[｜⚠]`。
   历代帝王不进 02/03（本纪卷首只写「讳某」），故按检索键首个名字立 person 行再写
   emperor；路径带 `data/` 前缀，去掉后匹配 `volume.path`。
@@ -29,7 +34,10 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import time
 from pathlib import Path
+
+from . import db
 
 INDEX_FILES = {
     "courtesy": "02-人物字号索引.md",
@@ -257,6 +265,79 @@ def _volume_index(conn: sqlite3.Connection) -> dict[str, dict]:
     }
 
 
+# ---------------------------------------------------------------- 正文重建人物出现
+
+
+def _passage_ready(conn: sqlite3.Connection) -> bool:
+    """瘦库（只复制了 book/volume 的临时库）没有 passage：跳过重建，保持 03 口径。"""
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='passage'").fetchone()
+    if row is None:
+        return False
+    try:
+        return conn.execute("SELECT 1 FROM passage LIMIT 1").fetchone() is not None
+    except sqlite3.OperationalError:
+        return False
+
+
+def _build_trie(names: list[str]) -> dict:
+    """2–4 字姓名 → 前缀树；终结点存 "" 键（值＝姓名）。"""
+    root: dict = {}
+    for name in names:
+        node = root
+        for ch in name:
+            nxt = node.get(ch)
+            if nxt is None:
+                nxt = {}
+                node[ch] = nxt
+            node = nxt
+        node[""] = name
+    return root
+
+
+def _scan_passages(conn: sqlite3.Connection, names: list[str]) -> tuple[dict[str, set[int]], float]:
+    """一次性扫 passage（fetchmany 分批，不把全表读进内存），收集 (姓名, 卷) 对。
+
+    只认 2–4 字姓名，扫描器展开到固定 4 层——比逐字带计数器快一倍（实测 82.8M 字约
+    13 s）；`trie.get` 落空即剪枝，非姓氏首字不进内层循环。
+    """
+    trie = _build_trie(names)
+    pairs: dict[str, set[int]] = {}
+    t0 = time.perf_counter()
+    cur = conn.execute("SELECT volume_id, raw FROM passage")
+    while True:
+        rows = cur.fetchmany(4000)
+        if not rows:
+            break
+        for row in rows:
+            vid, raw = row[0], row[1]
+            n = len(raw)
+            for i in range(n - 1):
+                node = trie.get(raw[i])
+                if node is None:
+                    continue
+                node = node.get(raw[i + 1])
+                if node is None:
+                    continue
+                hit = node.get("")
+                if hit is not None:
+                    pairs.setdefault(hit, set()).add(vid)
+                if i + 2 < n:
+                    node2 = node.get(raw[i + 2])
+                    if node2 is None:
+                        continue
+                    hit = node2.get("")
+                    if hit is not None:
+                        pairs.setdefault(hit, set()).add(vid)
+                    if i + 3 < n:
+                        node3 = node2.get(raw[i + 3])
+                        if node3 is not None:
+                            hit = node3.get("")
+                            if hit is not None:
+                                pairs.setdefault(hit, set()).add(vid)
+    return pairs, time.perf_counter() - t0
+
+
 class _Ctx:
     """一次 load() 的解析现场：人物表、别名、提及、跳过计数。"""
 
@@ -264,10 +345,14 @@ class _Ctx:
         self.conn = conn
         self.idx_dir, self.meta_dir = _resolve_dirs(sources)
         self.vols = _volume_index(conn)
+        self.vol_by_key: dict[tuple[str, str], int] = {}
+        for v in self.vols.values():          # 书代码＋卷号 → 卷 id（本传判定用）
+            self.vol_by_key.setdefault((v["code"], v["juan"] or ""), v["vid"])
         self.persons: dict[tuple[str, str | None], dict] = {}
         self.by_name: dict[str, list[dict]] = {}
         self.aliases: dict[tuple[int, str, str], None] = {}
         self.mentions: dict[tuple[int, int], int] = {}
+        self.origin: dict[tuple[int, int], str] = {}   # index/corpus/both
         self.has_primary: set[int] = set()
         self.emperors: list[dict] = []
         self.block_names: set[str] = set()
@@ -277,6 +362,9 @@ class _Ctx:
             "seen_mention": 0, "skip_mention": 0,
             "seen_emperor": 0, "skip_emperor": 0,
             "mention_truncated": 0, "mention_truncated_juan": 0,
+            "mention_index_rows": 0, "mention_index_pairs": 0,
+            "mention_corpus_pairs": 0, "mention_corpus_total": 0,
+            "mention_both_pairs": 0,
             "blocked": 0,
         }
 
@@ -310,13 +398,15 @@ class _Ctx:
             self.st[f"seen_{kind}"] += 1
         return vol
 
-    def mark(self, pid: int, vol: dict, primary: bool) -> None:
+    def mark(self, pid: int, vol: dict, primary: bool, origin: str = "index") -> None:
         key = (pid, vol["vid"])
         if primary:
             self.mentions[key] = 1
             self.has_primary.add(pid)
         elif key not in self.mentions:
             self.mentions[key] = 0
+        prev = self.origin.get(key)
+        self.origin[key] = origin if prev in (None, origin) else "both"
 
     def alias(self, pid: int, text: str, kind: str = "异文") -> None:
         text = (text or "").strip()
@@ -327,9 +417,12 @@ class _Ctx:
 def load(conn: sqlite3.Connection, sources: Path) -> dict[str, int]:
     """解析 02/03/07 与 meta，写入 person/person_mention/person_alias/emperor。
 
-    返回 {'persons': n, 'mentions': n, 'aliases': n, 'emperors': n}。
-    幂等：重复调用先清空这四张表再写。
+    返回 {'persons': n, 'mentions': n, 'aliases': n, 'emperors': n,
+    'mentions_corpus': 正文重建补出的行数}。
+    幂等：重复调用先清空这四张表再写（含 origin 列）。
+    库里没有 passage（瘦库）时跳过正文重建，只按 03 索引建库。
     """
+    db.ensure_extensions(conn)
     ctx = _Ctx(conn, sources)
     ctx.block_names, ctx.block_pairs = load_blocklist(
         _lines(ctx.meta_dir / META_FILES["blocklist"]))
@@ -380,6 +473,7 @@ def load(conn: sqlite3.Connection, sources: Path) -> dict[str, int]:
     # ---------- 4. 03 出现索引：同名异人的卷挂到该名下每个人物行
     mention_lines = _lines(ctx.idx_dir / INDEX_FILES["mentions"])
     mention_rows = parse_mentions(mention_lines)
+    ctx.st["mention_index_rows"] = len(mention_rows)
     for ln in mention_lines:
         m = _TRUNC_RE.search(ln)
         if m:
@@ -456,11 +550,41 @@ def load(conn: sqlite3.Connection, sources: Path) -> dict[str, int]:
             ctx.mark(pid, vol, pid not in ctx.has_primary)
         for text, kind in own_alias.get((row["name"], row["courtesy"]), ()):
             ctx.alias(pid, text, kind)
+    ctx.st["mention_index_pairs"] = len(ctx.mentions)
+
+    # ---------- 6b. 正文重建：03 的「…另N卷」在文件里没有卷号，只能丢弃；改用 passage
+    # 直接扫名字，把每个名字真实出现的卷补齐，并与 03 行合并（origin 记来源）。
+    if _passage_ready(conn):
+        names = [n for n in ctx.by_name if 2 <= len(n) <= 4]
+        pairs, seconds = _scan_passages(conn, names)
+        ctx.st["mention_corpus_total"] = sum(len(v) for v in pairs.values())
+        for name, vids in pairs.items():
+            for row in ctx.by_name.get(name, ()):
+                pid = row["_pid"]
+                own = ctx.vol_by_key.get((row["book_code"], row["juan"] or ""))
+                for vid in vids:
+                    ctx.mark(pid, {"vid": vid}, vid == own, origin="corpus")
+        ctx.st["scan_seconds"] = int(round(seconds))
+
+    # 本传判定（补充 03 缺 ★ 的情形）：person 记录里的 书代码＋卷号 就是本传卷。
+    for row in order:
+        code, juan = row["book_code"], row["juan"]
+        if not code or not juan:
+            continue
+        vid = ctx.vol_by_key.get((code, juan))
+        key = (row["_pid"], vid)
+        if vid is not None and key in ctx.mentions:
+            ctx.mentions[key] = 1
+            ctx.has_primary.add(row["_pid"])
+
+    ctx.st["mention_corpus_pairs"] = sum(1 for v in ctx.origin.values() if v == "corpus")
+    ctx.st["mention_both_pairs"] = sum(1 for v in ctx.origin.values() if v == "both")
 
     conn.executemany(
-        "INSERT OR IGNORE INTO person_mention(person_id,volume_id,line,is_primary) "
-        "VALUES(?,?,NULL,?)",
-        [(pid, vid, flag) for (pid, vid), flag in ctx.mentions.items()])
+        "INSERT OR IGNORE INTO person_mention(person_id,volume_id,line,is_primary,origin) "
+        "VALUES(?,?,NULL,?,?)",
+        [(pid, vid, flag, ctx.origin.get((pid, vid), "index"))
+         for (pid, vid), flag in ctx.mentions.items()])
     conn.executemany(
         "INSERT OR IGNORE INTO person_alias(person_id,alias,kind) VALUES(?,?,?)",
         list(ctx.aliases))
@@ -476,9 +600,12 @@ def load(conn: sqlite3.Connection, sources: Path) -> dict[str, int]:
         "mentions": conn.execute("SELECT COUNT(*) FROM person_mention").fetchone()[0],
         "aliases": conn.execute("SELECT COUNT(*) FROM person_alias").fetchone()[0],
         "emperors": conn.execute("SELECT COUNT(*) FROM emperor").fetchone()[0],
+        "mentions_corpus": ctx.st["mention_corpus_pairs"],
     }
     LAST_STATS.clear()
     LAST_STATS.update(ctx.st)
+    ctx.st.setdefault("scan_seconds", 0)
+    LAST_STATS.setdefault("scan_seconds", 0)
     LAST_STATS.update({
         "persons": counts["persons"],
         "persons_courtesy": sum(1 for r in order if r["source"] == SRC_COURTESY),
@@ -487,4 +614,17 @@ def load(conn: sqlite3.Connection, sources: Path) -> dict[str, int]:
         "persons_emperor": sum(1 for r in order if r.get("_emperor")),
         "same_name_rows": sum(1 for r in order if r["duplicate_of"]),
     })
+    for key, value in (
+        ("mentions.index_rows", ctx.st["mention_index_rows"]),
+        ("mentions.index_pairs", ctx.st["mention_index_pairs"]),
+        ("mentions.truncated", ctx.st["mention_truncated"]),
+        ("mentions.truncated_juan", ctx.st["mention_truncated_juan"]),
+        ("mentions.corpus_pairs", ctx.st["mention_corpus_pairs"]),
+        ("mentions.corpus_pairs_total", ctx.st["mention_corpus_total"]),
+        ("mentions.both_pairs", ctx.st["mention_both_pairs"]),
+        ("mentions.scan_seconds", ctx.st["scan_seconds"]),
+        ("mentions.total", counts["mentions"]),
+    ):
+        db.set_meta(conn, key, str(value))
+    conn.commit()
     return counts

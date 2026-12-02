@@ -4,7 +4,8 @@
 - classify : 原文/译文判定 + 保留原始字节的分块解析
 - db       : schema、连接、meta
 - ingest   : 语料 → volume/passage + 卷级 bigram FTS
-- entities : 02/03/07 → person/emperor
+- entities : 02/03/07 → person/emperor（＋正文重建人物出现）
+- facts    : sources/facts/*.md → person_fact（生卒/别名/锚点/禁述）
 - indexes  : 01/04/05/06/08 + 政权/缺陷
 - search   : 两级检索与证据块
 - person   : 定位／人物档案
@@ -17,7 +18,7 @@
 """
 from pathlib import Path as _Path
 
-__version__ = "1.2.2"
+__version__ = "1.3.0"
 SKILL_NAME = "ershisishi"
 DISPLAY_NAME = "二十四史与资治通鉴"
 

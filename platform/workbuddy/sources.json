@@ -1,118 +1,118 @@
 {
-  "build_id": "v1.2.0",
+  "build_id": "v1.3.0",
   "primary": "catalog.db.xz",
   "assets": {
     "book-10.db.xz": {
-      "size": 831280,
-      "sha256": "81d1ab36ca758edac227f34231fac935ba1d127dafe00d769ec0b3641653d3c8"
+      "size": 834672,
+      "sha256": "94337586566092ea5ba85d7a98cb5f03a12beaac2c9d12a04d3327a4cc5ba1bf"
     },
     "book-12.db.xz": {
-      "size": 1222320,
-      "sha256": "3c75972e20c23ec44bea3559ac4abe1f619524e81531556fa8d07cf496bd921a"
+      "size": 1229872,
+      "sha256": "e2dc9d28c60024847a21d1629ba5c372d564def948321f3e93cbfb17155a1eea"
     },
     "book-13.db.xz": {
-      "size": 1341336,
-      "sha256": "91a3f48ab98d105063e6d080903f0efcd4e08a6c7b2633b3a5133ff67fe21558"
+      "size": 1347656,
+      "sha256": "f3905dec454152b5924e3561daa82d0e5dc953992dfb592524a97d27a952cf87"
     },
     "book-11.db.xz": {
-      "size": 2984576,
-      "sha256": "76faa851ad3771eda52a861d081bd4f2799a1e2bf09a98e4325a85f73079fd31"
+      "size": 3016024,
+      "sha256": "5c8f45e61229b212be8f36fbddac5f54d778abd1c2899d3e2e8f20cddc0f50d4"
     },
     "book-14.db.xz": {
-      "size": 3354088,
-      "sha256": "f5276c6e756d3cd5d9db6fac84d05fd9fe6ad82f5a44cf15ac76ea36bc9b658f"
+      "size": 3486788,
+      "sha256": "e4946d4758eeae9559b5fcdac5bde8a2e6201c977cf36eb297a1217d1273a7d5"
     },
     "book-16.db.xz": {
-      "size": 4243984,
-      "sha256": "ff4a370d58fa9a579032de18d921921037e4f885b8387a1db3f3557986376844"
+      "size": 4340168,
+      "sha256": "f0c1cdd75d3dd3f49003c5f3057359e962e76d16c19c0214fcf50350c42c20db"
     },
     "book-15.db.xz": {
-      "size": 4080128,
-      "sha256": "0b8be9a1e0fae44e2ee69a7311fb89ce4d32ddf1d952a1cca488536975e9cddd"
+      "size": 4238232,
+      "sha256": "26650535c65fb37675ace8589af4adfc854df080451e864604d8b38397a5163a"
     },
     "book-19.db.xz": {
-      "size": 2835904,
-      "sha256": "6455f6ce9d2069c5006d31fc3cc6eead9ea1d37ce7960eabe038facaa3daeef2"
+      "size": 3049472,
+      "sha256": "0e5de80097d9f667931e0971c2de4944017af149a677a4cc8e0bc6809502fdbd"
     },
     "book-2.db.xz": {
-      "size": 2505496,
-      "sha256": "085e0e2265db01c244a104fe07517c8df835aea120bc952a3acb8e19ecafbc46"
+      "size": 2671088,
+      "sha256": "047f6af61f95598e242d1e82d0b274914a34097eb4768efc17681d269150fb29"
     },
     "book-20.db.xz": {
-      "size": 1487388,
-      "sha256": "e78cea7d937c14e8c32a87c8aa714f472420ccb0d3403a6afb81b4ddfe92a1e9"
-    },
-    "book-18.db.xz": {
-      "size": 8027536,
-      "sha256": "9597df7d62d3d18e961c1d84ddfd4c252bf5476a9cea53ca49668c50da611e2b"
+      "size": 1497080,
+      "sha256": "beede76031cba318c4549b81e45c21eab84658e0097baa955f31459dbd927452"
     },
     "book-1.db.xz": {
-      "size": 14011596,
-      "sha256": "6e6289bdabde0b7bffc1be78965cb1e779f5cc7363a51890fb313cfd9f6a68c1"
+      "size": 14037900,
+      "sha256": "7faa4b75ba2447fd9111db5a3f521fd527666ad187f13cee66953827cfaee503"
     },
     "book-17.db.xz": {
-      "size": 9524612,
-      "sha256": "ce5d111ef0a73ed8497753b43a90f28dfca90ad43d45e17a01bf4f0856a3a628"
+      "size": 10026672,
+      "sha256": "0bd0334c2ee6b2d31f40a117540477d09a430a29defc7338da7cca9676273a27"
+    },
+    "book-18.db.xz": {
+      "size": 8705920,
+      "sha256": "91f2ed95c83a56d1ee63ba03bf9a3c48c0d71109dde8e159d4130a39f5103575"
     },
     "book-22.db.xz": {
-      "size": 1422016,
-      "sha256": "e195911fa57e08be9f1577bb5577b2196dfd7ff0e477f59ea87df0a5fbb56a22"
+      "size": 1427724,
+      "sha256": "cdf995d0b8aaf06d0b6cef32da20f42657476928eeb75c35a21f2dede929e897"
     },
     "book-24.db.xz": {
-      "size": 3987324,
-      "sha256": "71d457bc9eb227e04b6885db445a5286521ddfad5d74b2a32debdcb58de50d6d"
+      "size": 4150952,
+      "sha256": "87503a6bc2037ff424996d1d5201b731b594f9757f8ca0e6157dcefd98457913"
     },
     "book-23.db.xz": {
-      "size": 4185252,
-      "sha256": "ecced6b1bd4299435cd10b7cd11233f84079e1864aa64a4f4b9355e203b22b05"
+      "size": 4267676,
+      "sha256": "e65c9b1bcb88c6de74971c4caa427eed893307f55367b3a7bb1bedf1afc5dcd6"
     },
     "book-26.db.xz": {
-      "size": 4498960,
-      "sha256": "e946d5717b40d4b47385118760f065286765a5634951299401be157aa87c051d"
+      "size": 4650308,
+      "sha256": "3d82fca7bfa121f25a9f9da0444aa1e986f5f54176c4d7eeccbd99d210f56751"
     },
     "book-21.db.xz": {
-      "size": 11666568,
-      "sha256": "13d00f3690ea6137406aa03f21375df0ae1844c04eb2a3ab8c75b4f4187bed7b"
+      "size": 11704468,
+      "sha256": "46cea218f9b9cf9f1a87cb727acae66ceb0b5a0a6fa90f9e8510b1d72ef11f92"
     },
     "book-25.db.xz": {
-      "size": 10632660,
-      "sha256": "bac07f2f56853ca38d403c7e99293cea32de99d3c25a01850c598f76ab34a144"
+      "size": 10756828,
+      "sha256": "612140ab8b427658bfb78b246debbde27b86b318dbdd6f0522a3f3c70dc36082"
     },
     "book-3.db.xz": {
-      "size": 3723732,
-      "sha256": "d8622f56b2cccfc1969050ed553246dffd24595cd6aaa66449c73073a4c8b316"
+      "size": 3859588,
+      "sha256": "7227efc5b3eda83e9c47e341dc636cfa51b4693cdf9ea97efcd23a7206370967"
     },
     "book-4.db.xz": {
-      "size": 3098088,
-      "sha256": "7bf50aa57e1002fdc310d514fcb0ee1187dba73fec7ef705f9e906862a9be034"
+      "size": 3140436,
+      "sha256": "4d85a02be566943bde1f63ab5af3030b2e73c821dce2929461ffc8a89d1f97cf"
     },
     "book-5.db.xz": {
-      "size": 2066456,
-      "sha256": "935f67a37ef366501d971f1bac9c3ce0d9f3106d3dbae658a4e1fa7d28d2d639"
+      "size": 2312024,
+      "sha256": "25f31d51ebe84a6efdff5a1cab1fb33ca639ee9fb5a100ab358652d0f72862e1"
     },
     "book-7.db.xz": {
-      "size": 2149356,
-      "sha256": "9af40305b38cc67253618bd69bd12b29d9f2b445085153b6ad8e210b5d4321ae"
+      "size": 2294552,
+      "sha256": "ecd381aa6ce933dc2b687d13c8aca2046072a257e55f2da1ae58db2857e77106"
     },
     "book-8.db.xz": {
-      "size": 1766188,
-      "sha256": "30268a4491e429fbcd91e37296700ddc3c3e7e065fda0d8d35537e35bec0a528"
+      "size": 1788624,
+      "sha256": "0f0370d2a5df17f8eaed49ecfc7fd16dc9958fba546a89b2394cbaba2c0ac1a1"
     },
     "book-9.db.xz": {
-      "size": 1557352,
-      "sha256": "06d1352803924c1d5a5e1b5883f5f3d2e70c3313a71554329087fa74e3da4a3c"
+      "size": 1566080,
+      "sha256": "8d7031f0edbac6e815dc6dcf4ac07728198a88274448b3cca9a3092b690d66ff"
     },
     "book-27.db.xz": {
-      "size": 10735500,
-      "sha256": "3986ad26297bd2978fcfcdf096530de8776a91ea1f89e54446c63289e1a49fe6"
+      "size": 10981204,
+      "sha256": "fb1087e9d94d9f17b9a1804f86060a5a66cf46bf7db330eb563d87b13afbdb89"
     },
     "book-6.db.xz": {
-      "size": 4490708,
-      "sha256": "152412c96fb154cd8a4f588217260211cd78edd32f110fb1b6bd8e3b3aa1d4c0"
+      "size": 4639248,
+      "sha256": "94c05745e03fc1a9d64e649aff1676136e6a26fa0c16229082e44806c7c8bdea"
     },
     "catalog.db.xz": {
-      "size": 3663096,
-      "sha256": "72916c9d6649ed0406810ffe5dbd595c20face12b375d826562ce88250b3618c"
+      "size": 5996976,
+      "sha256": "44ba185ec8123dd461015c777476ba4e81aed28d4f275ca9723964b4307e2acd"
     }
   },
   "mirrors": [
@@ -124,121 +124,7 @@
     {
       "id": "gitee",
       "region": "cn",
-      "base": "https://gitee.com/uorder/ershisishi/releases/download/{build}/{asset}",
-      "assets": {
-        "book-10.db.xz": {
-          "size": 836448,
-          "sha256": "2e17e5b7d1011dcf075ac065680b28aad977ed571c9fb02d06f38b1f97f94186"
-        },
-        "book-12.db.xz": {
-          "size": 1229632,
-          "sha256": "4fcd20ad0381476ccf06ab1fe48fcb6d1859d317d783e8f81ad21d3c94d1953e"
-        },
-        "book-13.db.xz": {
-          "size": 1347912,
-          "sha256": "687e24dfe82ea550f764be172427b46650ffc5d326ee165c493a94f2dd72f206"
-        },
-        "book-11.db.xz": {
-          "size": 3016064,
-          "sha256": "88f1cae20e9f4f230613c1117842c12b0ca5d7a6bb111ca917c068998c9ddce9"
-        },
-        "book-14.db.xz": {
-          "size": 3486980,
-          "sha256": "11b1add966262931fd6742745ea5a3a109e538e0939cb2bb006e419a3e3ea4e2"
-        },
-        "book-16.db.xz": {
-          "size": 4339604,
-          "sha256": "7a223df63ae042858d2797e7f576cdf01569b10e6351c95718e0c1cbd886999e"
-        },
-        "book-15.db.xz": {
-          "size": 4235328,
-          "sha256": "3ed2aca1e932d4001b6590a2d72c9bcbead8f00c6364ef2cc9e31b7588c0ee34"
-        },
-        "book-19.db.xz": {
-          "size": 3048708,
-          "sha256": "82bf8cb3258ac9081b0131cbfc98c8490f74029e2a5d88ea5a807436770d2f06"
-        },
-        "book-2.db.xz": {
-          "size": 2671384,
-          "sha256": "26df9a5dd7fef4e6f8f05d2f17a97468b1d6a12f0a1f88b131a7c272097322c1"
-        },
-        "book-20.db.xz": {
-          "size": 1496896,
-          "sha256": "70bfb9a02e4c76da403515c059da88ce4c461561e9574bbe8165c644c46531f6"
-        },
-        "book-1.db.xz": {
-          "size": 14038008,
-          "sha256": "960a7073d99943a89d759a05770b1a38b13f5cd46f0da6c39000954ad65c2bbb"
-        },
-        "book-17.db.xz": {
-          "size": 10027524,
-          "sha256": "d634ce6b83d9b812b6999399bbe5fca1779e3081098b511e158342a018a5ecaa"
-        },
-        "book-18.db.xz": {
-          "size": 8705060,
-          "sha256": "6e60d77d21e02e16eee8af2c0f9d07829945ade3ff21f76f118bad6a69915b9a"
-        },
-        "book-22.db.xz": {
-          "size": 1426548,
-          "sha256": "d4e7aaba26f6e584c7d0d971b76883e1a7d9b602621ee81c7f20ef77783465be"
-        },
-        "book-24.db.xz": {
-          "size": 4151236,
-          "sha256": "ef88b7ab3b4462719408fcbf7c4185aa69dbdbf1bc6f088739e0ec9cdca083c0"
-        },
-        "book-23.db.xz": {
-          "size": 4268548,
-          "sha256": "85abc88c6248294c96a0224878a63afc2a702150a881c6768b67c6127602c3f7"
-        },
-        "book-26.db.xz": {
-          "size": 4650756,
-          "sha256": "ee4f497e80104b61e287a7878ec18db7800bbf021274659b9f38c89c62c6c7d2"
-        },
-        "book-21.db.xz": {
-          "size": 11703756,
-          "sha256": "b916539c4fbe7289c2fd4aa85498d678f13b55491fd5854c028339b9b438bbbb"
-        },
-        "book-25.db.xz": {
-          "size": 10757492,
-          "sha256": "e3572484571c7a8433961cabbf8aee20a65a2c822a9f7b6ec896cb2b304cd202"
-        },
-        "book-3.db.xz": {
-          "size": 3858880,
-          "sha256": "9bd8a2f1ff2cae8cb6060192aae36d3728d0a2a16531fdc4efc40ccbca01efd9"
-        },
-        "book-4.db.xz": {
-          "size": 3140372,
-          "sha256": "4557ffe2cff20e95727010e00e8f156d67f6a5f81401bc57a1098ba653bb0c84"
-        },
-        "book-5.db.xz": {
-          "size": 2311820,
-          "sha256": "1af6720bf1ed1cf47e44011152b70284dc6ad1f5ba320d456aaa0b0e5ff120f4"
-        },
-        "book-7.db.xz": {
-          "size": 2293516,
-          "sha256": "fed22a841611983853c84238ad00eec3fd3505efafd1d3b4d567dea646f6c4bf"
-        },
-        "book-8.db.xz": {
-          "size": 1788104,
-          "sha256": "8b59ac802e7c077511fb88157389fe016fc74957675e4ea15e63132ae8e23db5"
-        },
-        "book-9.db.xz": {
-          "size": 1567620,
-          "sha256": "ea709b538613e53bc2c0dcd5acaeea4b0c8c2ec94c8cf9824ac9e60d15ae095e"
-        },
-        "book-27.db.xz": {
-          "size": 10982244,
-          "sha256": "6f4efb35d97d55571efd42d7affcd64dde0d4154f707fa1cf6a687faf49dacea"
-        },
-        "book-6.db.xz": {
-          "size": 4639136,
-          "sha256": "71a522e543f5bfd2a25636769234539c31dfae2e1ab187cda52b9f89dc1babe6"
-        },
-        "catalog.db.xz": {
-          "size": 3663096,
-          "sha256": "72916c9d6649ed0406810ffe5dbd595c20face12b375d826562ce88250b3618c"
-        }
-      }
+      "base": "https://gitee.com/uorder/ershisishi/releases/download/{build}/{asset}"
     }
   ],
   "note": "两个镜像各自独立构建：github 用 CI 资产（顶层 assets），gitee 用本地构建资产（mirrors[gitee].assets 覆盖）；bootstrap 按源校验对应 sha256。"

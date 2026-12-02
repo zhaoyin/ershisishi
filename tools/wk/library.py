@@ -120,6 +120,20 @@ class Library:
             return []
         return [r[0] for r in rows]
 
+    def route_multi(self, term: str, mode: str = "and", limit: int = 8) -> list[int]:
+        """多词路由：AND 取各词路由书的交集，OR 取并集；单字词无法路由时按无约束处理。"""
+        words = search.split_terms(term)
+        if len(words) <= 1:
+            return self.route(term, limit)
+        routes = [set(self.route(w, limit)) for w in words]
+        if str(mode or "").lower() == "or":
+            out = set().union(*routes) if routes else set()
+            return sorted(out)
+        known = [r for r in routes if r]
+        if len(known) != len(routes):     # 有词路由不到（单字／生僻词）：不强行取交集
+            return []
+        return sorted(set.intersection(*known)) if known else []
+
     def present_books(self) -> list[int]:
         return [bid for bid in self._books if self.book_path(bid).exists()]
 
@@ -149,7 +163,7 @@ class Library:
         if asked is not None:
             ids = [asked]                            # 指定了书就别再路由
         else:
-            ids = self.route(term) or self.present_books()   # 路由未命中：只在已下载的书里找
+            ids = self.route_multi(term, kw.get("mode", "and")) or self.present_books()
         evs: list[search.Evidence] = []
         missing: list[str] = []
         tried: set[int] = set()
@@ -171,6 +185,38 @@ class Library:
         _ORDER = {"列传": 0, "本纪": 1, "编年": 2, "世家": 3, "载记": 4, "志": 5, "表": 6, "其他": 7}
         evs.sort(key=lambda e: (0 if e.kind == "原文" else 1, _ORDER.get(e.category, 9), e.path, e.line_start))
         return evs[:limit]
+
+    def locate_fallback(self, term: str, limit: int = 5) -> dict | None:
+        """分库版的未立目兜底：只扫已下载的分卷库，数命中段/卷并取前 limit 段示例。
+
+        与单库版 `person._fallback` 口径一致（段数/卷数是真实统计，不是 5 段示例的
+        低报）；缺书进 `missing`，由渲染层提示「只检索了已下载的书」。
+        """
+        examples: list[search.Evidence] = []
+        segments = 0
+        volumes = 0
+        missing: list[str] = []
+        for _, conn in self._open_available(self.present_books(), missing):
+            try:
+                row = conn.execute(
+                    "SELECT COUNT(*), COUNT(DISTINCT volume_id) FROM passage "
+                    "WHERE instr(raw, ?) > 0", (term,)).fetchone()
+            except sqlite3.OperationalError:
+                continue
+            segments += int(row[0])
+            volumes += int(row[1])
+            if len(examples) < limit:
+                examples.extend(search.search(conn, term, limit=limit - len(examples)))
+        if segments == 0:
+            return None
+        return {
+            "segments": segments,
+            "volumes": volumes,
+            "examples": [{"book": e.book, "juan": e.juan, "path": e.path,
+                          "line": e.line_start, "kind": e.kind}
+                         for e in examples[:limit]],
+            "missing": missing,
+        }
 
     def search_exact(self, text: str, limit: int = 30) -> list[sqlite3.Row]:
         needle = classify.norm(text)
@@ -217,6 +263,9 @@ class Library:
                     "category": "引文", "status": "WARN", "quote": "",
                     "detail": "分库模式：答案没写《书名》，无法定位分卷库核验；引用必须注明《书·卷》",
                 }]
+        if not any(c.get("category") == "禁述" for c in checks):
+            # 事实卡在 catalog 里（分卷库没有这张表）：禁述检查始终按 catalog 做
+            checks.extend(verify_mod.banned_checks(self._cat, text))
         if missing:
             checks.append({
                 "category": "分库", "status": "WARN", "quote": "",

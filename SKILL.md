@@ -39,19 +39,25 @@ python3 tools/wenku.py ask "李自成的生平"
 
 # 检索：返回证据块 [E1] 《书·卷·篇名》 path:line [原文]
 python3 tools/wenku.py search 李自成
-python3 tools/wenku.py search 张居正 --limit 5               # 一次一个检索词；--limit 默认 8、一次上限 400
+python3 tools/wenku.py search "李自成 米脂"                  # 多词默认 AND：每个词都要在同一段命中
+python3 tools/wenku.py search "岳飞 郾城" --any              # 多词 OR
+python3 tools/wenku.py search 张居正 --limit 5               # --limit 默认 8、一次上限 400
 python3 tools/wenku.py search 元嘉 --book 宋书 --kind 原文
-python3 tools/wenku.py search 苏轼 --json                    # 机读
+python3 tools/wenku.py search 苏轼 --json                    # 机读（附 terms / mode）
 
-# 定位人物：本传、字号、出现卷、同名异人
+# 定位人物：本传、字号、生卒、出现卷、同名异人
 python3 tools/wenku.py locate 苏轼
 python3 tools/wenku.py locate 李密                          # 晋·李密 vs 隋·李密
+python3 tools/wenku.py locate 李自成                        # 未立目：给正文命中段/卷与前 5 例
+python3 tools/wenku.py person 岳飞 --facts                  # 展开事实卡：别名/可称/锚点/禁述
 
 # 案件出处
 python3 tools/wenku.py case 胡惟庸案
+python3 tools/wenku.py case 胡惟庸案 --json
 
 # 表卷可用性
 python3 tools/wenku.py table 清史稿 卷一百七十七
+python3 tools/wenku.py table 清史稿 卷一百七十七 --json
 
 # 讲史抽签（签号唯一凭证）
 python3 tools/wenku.py story draw --seed 7
@@ -59,13 +65,16 @@ python3 tools/wenku.py story draw --person 苏辙
 python3 tools/wenku.py story show '#A1B2C3'                  # 取窗口正文（--context N 多读前后各 N 行）
 python3 tools/wenku.py story next "18旧五代史/现代文/101_卷一百一（汉书）·隐帝纪上_现代汉语.md" 58
 python3 tools/wenku.py story check 答案.txt
+python3 tools/wenku.py story draw --seed 7 --json            # draw/show/next/check 都有 --json
 
-# 引文核验（交付闸）
+# 引文核验（交付闸）：书目/引文/书名错配/译文误引/说话人/人物字号/禁述
 python3 tools/wenku.py verify 答案.txt
+python3 tools/wenku.py verify 答案.txt --json                # checks 数组 + ok/warn/fail 计数
 
 # 体检
 python3 tools/wenku.py audit --corpus corpus     # 字节级重建 + 逐行覆盖 + 结构计数
 python3 tools/wenku.py stat
+python3 tools/eval.py                            # 金标评测：24 条实测查询的《书·卷》是否在 top-k
 ```
 
 ## 证据块怎么读
@@ -77,12 +86,21 @@ python3 tools/wenku.py stat
 
 - `[原文]` 可逐字照引；`[译文]` 引时注明；`[待核]` 不可当原文。
 - 排序：列传 → 本纪 → 编年 → 志／表；人物检索时本传（`locate` 的 primary）应优先。
+- 多词：按空白/逗号/顿号/分号切分，默认 AND（同一段落里每个词都要命中），`--any` 为 OR；
+  卷级 FTS 只做粗筛，最终由段级逐词 `instr` 校验，假阳性为零。
 - 无结果时命令输出「判定：无据」，据此作答，不换第三个同义词硬试。
 
 ## 定位人物
 
-`locate` 返回：字、号、本传（书·卷·路径）、出现卷（最多 10）、同名异人列表、帝王（庙号／年号）。
-`02`／`03` 未立目（无字、无专传）的人物，命令会提示「改用 search 全文检索」——这不是「查无此人」。
+`locate` 返回：字、号、生卒、本传（书·卷·路径）、出现卷（最多 10）、同名异人列表、帝王（庙号／年号）。
+**出现卷以正文重建为准**：`03-人物出现索引` 对超过约 40 卷的条目截断成「…另 N 卷」，旧版只能丢弃；
+现在 `enrich` 会用 person 表的姓名扫一遍正文，把真实出现的卷补回来（每行 `origin` 记 index/corpus/both），
+所以岳飞 68 卷、苏轼 109 卷、诸葛亮 206 卷都是正文实测值，不再是索引里的残值。
+
+`02`／`03` 未立目（无字、无专传）的人物，`locate` 会先报「未立目，但全文命中 N 段／涉及 M 卷」并给
+5 个《书·卷》示例，真的查不到才提示「改用 search 全文检索」——这都不是「查无此人」。
+有事实卡的人物（`sources/facts/*.md`，14 张）另给生卒与身份摘要；`--facts` 展开别名、可称官职、
+锚点（`365·117` 这类卷·行定位与摘句）与禁述条目。
 
 ## 讲史
 
@@ -109,7 +127,10 @@ python3 tools/wenku.py stat
 ## 环境与维护
 
 - 依赖：Python ≥3.9（仅标准库）、SQLite ≥3.40（FTS5）。`zhconv` 可选，装了繁简互通更全。
-- 重建：`python3 tools/wenku.py build --corpus corpus`；建库约 1 分钟、体积约 433 MB。
+- 重建：`python3 tools/wenku.py build --corpus corpus`（约 1 分钟、体积约 433 MB），
+  再 `enrich`（约 1 分钟，含一次全库正文扫描约 13 秒）；事实卡只在 `enrich` 时从
+  `sources/facts/` 读入 `person_fact`，运行期不再依赖 `sources/` 目录。
+- 完成门槛：`doctor`（结构/口径）+ `audit`（零丢失）+ `python3 -m unittest discover -s tests` + `tools/eval.py`。
 - 零丢失：`audit` 对 4408 个源文件做**字节级重建 + sha256 全等**，并核对卷数／段数／字数；不过不出库。
 - 上游更新：替换 `corpus/` 后重建并重跑 `audit`；`meta.corpus_manifest` 记录语料指纹。
 - 许可证：AGPL-3.0（衍生同样 AGPL）；点校本文字版权归原出版方，仅个人研究使用。
